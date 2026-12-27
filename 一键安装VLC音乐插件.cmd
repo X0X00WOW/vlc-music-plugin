@@ -1,172 +1,221 @@
 @echo off
 set "PKG_SELF=%~f0"
 set "PKG_SRC=%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand JABzAD0AWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAZQBuAHYAOgBQAEsARwBfAFMARQBMAEYALABbAFQAZQB4AHQALgBFAG4AYwBvAGQAaQBuAGcAXQA6ADoAQQBTAEMASQBJACkAOwAkAGsAPQAiAFIARQBNAF8AUABTAEIANgA0AF8AQgBFAEcASQBOACIAOwAkAGIAPQAkAHMALgBTAHUAYgBzAHQAcgBpAG4AZwAoACQAcwAuAEkAbgBkAGUAeABPAGYAKAAkAGsAKQArACQAawAuAEwAZQBuAGcAdABoACkAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAFwAcwAiACwAIgAiADsAJABjAG8AZABlAD0AWwBUAGUAeAB0AC4ARQBuAGMAbwBkAGkAbgBnAF0AOgA6AFUAVABGADgALgBHAGUAdABTAHQAcgBpAG4AZwAoAFsAQwBvAG4AdgBlAHIAdABdADoAOgBGAHIAbwBtAEIAYQBzAGUANgA0AFMAdAByAGkAbgBnACgAJABiACkAKQA7ACQAUAByAG8AZwByAGUAcwBzAFAAcgBlAGYAZQByAGUAbgBjAGUAPQAiAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAIgA7AEkAbgB2AG8AawBlAC0ARQB4AHAAcgBlAHMAcwBpAG8AbgAgACQAYwBvAGQAZQA=
+powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACIAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAiADsAJAB0AD0AWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAZQBuAHYAOgBQAEsARwBfAFMARQBMAEYALABbAFQAZQB4AHQALgBFAG4AYwBvAGQAaQBuAGcAXQA6ADoAVQBUAEYAOAApADsAJABrAD0AIgA6ADoAUABPAFcARQBSAFMASABFAEwATABfAFMATwBVAFIAQwBFAF8AQgBFAEwATwBXADoAOgBgAHIAYABuACIAOwAkAHAAPQAkAHQALgBJAG4AZABlAHgATwBmACgAJABrACkAOwBpAGYAKAAkAHAAIAAtAGwAdAAgADAAKQB7ACQAawA9ACIAOgA6AFAATwBXAEUAUgBTAEgARQBMAEwAXwBTAE8AVQBSAEMARQBfAEIARQBMAE8AVwA6ADoAYABuACIAOwAkAHAAPQAkAHQALgBJAG4AZABlAHgATwBmACgAJABrACkAfQA7ACQAYwBvAGQAZQA9ACQAdAAuAFMAdQBiAHMAdAByAGkAbgBnACgAJABwACsAJABrAC4ATABlAG4AZwB0AGgAKQA7AEkAbgB2AG8AawBlAC0ARQB4AHAAcgBlAHMAcwBpAG8AbgAgACQAYwBvAGQAZQA=
 exit /b %ERRORLEVEL%
-REM_PSB64_BEGIN
-JEVycm9yQWN0aW9uUHJlZmVyZW5jZSA9ICdTdG9wJwokUHJvZ3Jlc3NQcmVmZXJlbmNlID0gJ1Np
-bGVudGx5Q29udGludWUnCnRyeSB7CiAgICAkc2lnID0gJ1tEbGxJbXBvcnQoImtlcm5lbDMyLmRs
-bCIpXSBwdWJsaWMgc3RhdGljIGV4dGVybiBib29sIFNldENvbnNvbGVPdXRwdXRDUCh1aW50IGMp
-OyBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiKV0gcHVibGljIHN0YXRpYyBleHRlcm4gYm9vbCBT
-ZXRDb25zb2xlQ1AodWludCBjKTsnCiAgICAkdCA9IEFkZC1UeXBlIC1NZW1iZXJEZWZpbml0aW9u
-ICRzaWcgLU5hbWUgJ0NQT25lQ2xpY2snIC1OYW1lc3BhY2UgV2luMzIgLVBhc3NUaHJ1CiAgICAk
-dDo6U2V0Q29uc29sZU91dHB1dENQKDY1MDAxKSB8IE91dC1OdWxsCiAgICAkdDo6U2V0Q29uc29s
-ZUNQKDY1MDAxKSB8IE91dC1OdWxsCiAgICBbQ29uc29sZV06Ok91dHB1dEVuY29kaW5nID0gW1N5
-c3RlbS5UZXh0LkVuY29kaW5nXTo6VVRGOAp9IGNhdGNoIHt9CmZ1bmN0aW9uIFNheShbc3RyaW5n
-XSRUZXh0LCBbaW50XSRDb2xvciA9IC0xKSB7CiAgICBpZiAoJENvbG9yIC1nZSAwKSB7CiAgICAg
-ICAgJG9sZCA9IFtDb25zb2xlXTo6Rm9yZWdyb3VuZENvbG9yCiAgICAgICAgdHJ5IHsgW0NvbnNv
-bGVdOjpGb3JlZ3JvdW5kQ29sb3IgPSBbQ29uc29sZUNvbG9yXSRDb2xvciB9IGNhdGNoIHt9CiAg
-ICAgICAgW0NvbnNvbGVdOjpXcml0ZUxpbmUoJFRleHQpCiAgICAgICAgdHJ5IHsgW0NvbnNvbGVd
-OjpGb3JlZ3JvdW5kQ29sb3IgPSAkb2xkIH0gY2F0Y2gge30KICAgIH0gZWxzZSB7CiAgICAgICAg
-W0NvbnNvbGVdOjpXcml0ZUxpbmUoJFRleHQpCiAgICB9Cn0KZnVuY3Rpb24gV2FpdC1FbnRlciB7
-CiAgICBTYXkgIiIgMTEKICAgIFNheSAi5oyJ5Zue6L2m6ZSu5YWz6Zet5pys56qX5Y+jLi4uIiAx
-MQogICAgdHJ5IHsgW3ZvaWRdW0NvbnNvbGVdOjpJbi5SZWFkTGluZSgpIH0gY2F0Y2gge30KfQpm
-dW5jdGlvbiBDaGVjay1WbGNSdW5uaW5nIHsKICAgICR2cCA9IEdldC1Qcm9jZXNzIC1OYW1lIHZs
-YyAtRXJyb3JBY3Rpb24gU2lsZW50bHlDb250aW51ZQogICAgaWYgKCR2cCkgewogICAgICAgIFNh
-eSAiW+aPkOekul0g5qOA5rWL5YiwIFZMQyDmraPlnKjov5DooYzjgILkuLrpgb/lhY3mlofku7bo
-oqvljaDnlKjvvIzlu7rorq7lhYjlhbPpl60gVkxD77yI5ZCr5Y+z5LiL6KeS5omY55uY5Zu+5qCH
-77yJ44CCIiAxNAogICAgICAgIFNheSAiICAgICAgIOWmguaenOS9oOW3suWFs+mXre+8jOaIluW4
-jOacm+e7p+e7reWwneivle+8jOivt+aMieWbnui9pue7p+e7rS4uLiIgMTQKICAgICAgICB0cnkg
-eyBbdm9pZF1bQ29uc29sZV06OkluLlJlYWRMaW5lKCkgfSBjYXRjaCB7fQogICAgfQp9CmZ1bmN0
-aW9uIEdldC1TaGEyNTZUZXh0KFtzdHJpbmddJFBhdGgpIHsKICAgICRieXRlcyA9IFtTeXN0ZW0u
-SU8uRmlsZV06OlJlYWRBbGxCeXRlcygkUGF0aCkKICAgICRzaGEgPSBbU3lzdGVtLlNlY3VyaXR5
-LkNyeXB0b2dyYXBoeS5TSEEyNTZdOjpDcmVhdGUoKQogICAgdHJ5IHsgcmV0dXJuIChbU3lzdGVt
-LkJpdENvbnZlcnRlcl06OlRvU3RyaW5nKCRzaGEuQ29tcHV0ZUhhc2goJGJ5dGVzKSkpIH0gZmlu
-YWxseSB7ICRzaGEuRGlzcG9zZSgpIH0KfQpmdW5jdGlvbiBXcml0ZS1VdGY4Tm9Cb20oW3N0cmlu
-Z10kUGF0aCwgW3N0cmluZ10kVGV4dCkgewogICAgW1N5c3RlbS5JTy5GaWxlXTo6V3JpdGVBbGxU
-ZXh0KCRQYXRoLCAkVGV4dCwgKE5ldy1PYmplY3QgU3lzdGVtLlRleHQuVVRGOEVuY29kaW5nKCRm
-YWxzZSkpKQp9CmZ1bmN0aW9uIEFwcGx5LUluc3RhbGxWbGNyYyB7CiAgICAkcmMgPSBKb2luLVBh
-dGggJGVudjpBUFBEQVRBICd2bGNcdmxjcmMnCiAgICAkcmNEaXIgPSBTcGxpdC1QYXRoICRyYyAt
-UGFyZW50CiAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkcmNEaXIpKSB7ICRu
-dWxsID0gTmV3LUl0ZW0gLUl0ZW1UeXBlIERpcmVjdG9yeSAtRm9yY2UgLVBhdGggJHJjRGlyIH0K
-ICAgIGlmICgtbm90IChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRyYykpIHsgV3JpdGUtVXRmOE5v
-Qm9tICRyYyAiIiB9CiAgICAkYmFrID0gJHJjICsgJy5iYWstYmVmb3JlLW5ldGVhc2Utc2V0dXAn
-CiAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkYmFrKSkgeyBDb3B5LUl0ZW0g
-LUxpdGVyYWxQYXRoICRyYyAtRGVzdGluYXRpb24gJGJhayAtRm9yY2UgfQogICAgJGxpbmVzID0g
-W1N5c3RlbS5Db2xsZWN0aW9ucy5HZW5lcmljLkxpc3Rbc3RyaW5nXV06Om5ldygpCiAgICBmb3Jl
-YWNoICgkbCBpbiBbU3lzdGVtLklPLkZpbGVdOjpSZWFkQWxsTGluZXMoJHJjLCBbU3lzdGVtLlRl
-eHQuRW5jb2RpbmddOjpVVEY4KSkgeyAkbGluZXMuQWRkKCRsKSB9CiAgICAkaGFzRXh0cmEgPSAk
-ZmFsc2U7ICRoYXNJbnRmID0gJGZhbHNlCiAgICBmb3IgKCRpID0gMDsgJGkgLWx0ICRsaW5lcy5D
-b3VudDsgJGkrKykgewogICAgICAgICRsID0gJGxpbmVzWyRpXQogICAgICAgIGlmICgkbCAtbWF0
-Y2ggJ15ccypleHRyYWludGZccyo9JykgewogICAgICAgICAgICAkdiA9ICgkbCAtc3BsaXQgJz0n
-LCAyKVsxXQogICAgICAgICAgICAkdG9rZW5zID0gQCgpCiAgICAgICAgICAgIGZvcmVhY2ggKCR0
-b2sgaW4gKCR2IC1zcGxpdCAnLCcpKSB7ICR0MiA9ICR0b2suVHJpbSgpOyBpZiAoJHQyIC1uZSAn
-JyAtYW5kICR0MiAtbmUgJ2x1YWludGYnKSB7ICR0b2tlbnMgKz0gJHQyIH0gfQogICAgICAgICAg
-ICAkdG9rZW5zICs9ICdsdWFpbnRmJwogICAgICAgICAgICAkbGluZXNbJGldID0gJ2V4dHJhaW50
-Zj0nICsgKCR0b2tlbnMgLWpvaW4gJywnKQogICAgICAgICAgICAkaGFzRXh0cmEgPSAkdHJ1ZQog
-ICAgICAgIH0gZWxzZWlmICgkbCAtbWF0Y2ggJ15ccypsdWEtaW50ZlxzKj0nKSB7CiAgICAgICAg
-ICAgICRsaW5lc1skaV0gPSAnbHVhLWludGY9bmV0ZWFzZV90aWNrZXInCiAgICAgICAgICAgICRo
-YXNJbnRmID0gJHRydWUKICAgICAgICB9CiAgICB9CiAgICBpZiAoLW5vdCAkaGFzRXh0cmEpIHsK
-ICAgICAgICAkZG9uZSA9ICRmYWxzZQogICAgICAgIGZvciAoJGkgPSAwOyAkaSAtbHQgJGxpbmVz
-LkNvdW50OyAkaSsrKSB7CiAgICAgICAgICAgIGlmICgkbGluZXNbJGldIC1tYXRjaCAnXiNleHRy
-YWludGY9JykgeyAkbGluZXNbJGldID0gJ2V4dHJhaW50Zj1sdWFpbnRmJzsgJGRvbmUgPSAkdHJ1
-ZTsgYnJlYWsgfQogICAgICAgIH0KICAgICAgICBpZiAoLW5vdCAkZG9uZSkgeyAkbGluZXMuQWRk
-KCdleHRyYWludGY9bHVhaW50ZicpIH0KICAgIH0KICAgIGlmICgtbm90ICRoYXNJbnRmKSB7CiAg
-ICAgICAgJGRvbmUgPSAkZmFsc2UKICAgICAgICBmb3IgKCRpID0gMDsgJGkgLWx0ICRsaW5lcy5D
-b3VudDsgJGkrKykgewogICAgICAgICAgICBpZiAoJGxpbmVzWyRpXSAtbWF0Y2ggJ14jbHVhLWlu
-dGY9JykgeyAkbGluZXNbJGldID0gJ2x1YS1pbnRmPW5ldGVhc2VfdGlja2VyJzsgJGRvbmUgPSAk
-dHJ1ZTsgYnJlYWsgfQogICAgICAgIH0KICAgICAgICBpZiAoLW5vdCAkZG9uZSkgeyAkbGluZXMu
-QWRkKCdsdWEtaW50Zj1uZXRlYXNlX3RpY2tlcicpIH0KICAgIH0KICAgICRubCA9ICJgcmBuIgog
-ICAgV3JpdGUtVXRmOE5vQm9tICRyYyAoKCRsaW5lcyAtam9pbiAkbmwpICsgJG5sKQp9CmZ1bmN0
-aW9uIEludm9rZS1Db3JlSW5zdGFsbChbc3RyaW5nXSRGcm9tRGlyKSB7CiAgICAkbHVhUm9vdCA9
-IEpvaW4tUGF0aCAkZW52OkFQUERBVEEgJ3ZsY1xsdWEnCiAgICAkZXh0RGlyID0gSm9pbi1QYXRo
-ICRsdWFSb290ICdleHRlbnNpb25zJwogICAgJG1vZERpciA9IEpvaW4tUGF0aCAkbHVhUm9vdCAn
-bW9kdWxlcycKICAgICRpbnREaXIgPSBKb2luLVBhdGggJGx1YVJvb3QgJ2ludGYnCiAgICBmb3Jl
-YWNoICgkZCBpbiBAKCRleHREaXIsICRtb2REaXIsICRpbnREaXIpKSB7CiAgICAgICAgaWYgKC1u
-b3QgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGQpKSB7ICRudWxsID0gTmV3LUl0ZW0gLUl0ZW1U
-eXBlIERpcmVjdG9yeSAtRm9yY2UgLVBhdGggJGQgfQogICAgfQogICAgJG1hcCA9IEAoCiAgICAg
-ICAgQHsgTj0nbmV0ZWFzZV9zZWFyY2gubHVhJzsgICBEPSRleHREaXIgfSwKICAgICAgICBAeyBO
-PSduZXRlYXNlX2x5cmljcy5sdWEnOyAgIEQ9JGV4dERpciB9LAogICAgICAgIEB7IE49J25ldGVh
-c2VfcGxheWxpc3QubHVhJzsgRD0kZXh0RGlyIH0sCiAgICAgICAgQHsgTj0nbmV0ZWFzZV9zb3Vy
-Y2VzLmx1YSc7ICBEPSRleHREaXIgfSwKICAgICAgICBAeyBOPSduZXRlYXNlX3VuaW5zdGFsbC5s
-dWEnO0Q9JGV4dERpciB9LAogICAgICAgIEB7IE49J25ldGVhc2VfbGliLmx1YSc7ICAgICAgRD0k
-bW9kRGlyIH0sCiAgICAgICAgQHsgTj0nbmV0ZWFzZV90aWNrZXIubHVhJzsgICBEPSRpbnREaXIg
-fQogICAgKQogICAgZm9yZWFjaCAoJG0gaW4gJG1hcCkgewogICAgICAgICRzID0gSm9pbi1QYXRo
-ICRGcm9tRGlyICRtLk4KICAgICAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAk
-cykpIHsgdGhyb3cgKCLmj5Lku7bljIXnvLrlsJHmlofku7bvvJoiICsgJG0uTikgfQogICAgICAg
-ICRkc3QgPSBKb2luLVBhdGggJG0uRCAkbS5OCiAgICAgICAgdHJ5IHsKICAgICAgICAgICAgQ29w
-eS1JdGVtIC1MaXRlcmFsUGF0aCAkcyAtRGVzdGluYXRpb24gJGRzdCAtRm9yY2UKICAgICAgICB9
-IGNhdGNoIHsKICAgICAgICAgICAgdGhyb3cgKCLml6Dms5XlhpnlhaUgIiArICRtLk4gKyAi77yI
-5paH5Lu25Y+v6IO95q2j6KKrIFZMQyDljaDnlKjvvIzor7flrozlhajlhbPpl60gVkxDIOWQjumH
-jeivle+8ie+8miIgKyAkXy5FeGNlcHRpb24uTWVzc2FnZSkKICAgICAgICB9CiAgICAgICAgaWYg
-KChHZXQtU2hhMjU2VGV4dCAkcykgLW5lIChHZXQtU2hhMjU2VGV4dCAkZHN0KSkgeyB0aHJvdyAo
-IuaWh+S7tuWGmeWFpeagoemqjOacqumAmui/h++8miIgKyAkbS5OKSB9CiAgICAgICAgU2F5ICgi
-ICBb5bey5a6J6KOFXSAiICsgJG0uTikgMTAKICAgIH0KICAgIEFwcGx5LUluc3RhbGxWbGNyYwog
-ICAgU2F5ICIgIFvlt7LphY3nva5dIFZMQyDlrprml7blmajmjqXlj6PvvIhleHRyYWludGY9bHVh
-aW50Zu+8jGx1YS1pbnRmPW5ldGVhc2VfdGlja2Vy77yJ77yM5Li755WM6Z2i5L+d5oyBIFF0IOS4
-jeWPmCIgMTAKfQpmdW5jdGlvbiBJbnZva2UtQ29yZVVuaW5zdGFsbCB7CiAgICAkbHVhUm9vdCA9
-IEpvaW4tUGF0aCAkZW52OkFQUERBVEEgJ3ZsY1xsdWEnCiAgICAkZXh0RGlyID0gSm9pbi1QYXRo
-ICRsdWFSb290ICdleHRlbnNpb25zJwogICAgJG1vZERpciA9IEpvaW4tUGF0aCAkbHVhUm9vdCAn
-bW9kdWxlcycKICAgICRpbnREaXIgPSBKb2luLVBhdGggJGx1YVJvb3QgJ2ludGYnCiAgICAkY291
-bnQgPSAwCiAgICAkdGFyZ2V0cyA9IEAoCiAgICAgICAgKEpvaW4tUGF0aCAkZXh0RGlyICduZXRl
-YXNlX3NlYXJjaC5sdWEnKSwKICAgICAgICAoSm9pbi1QYXRoICRleHREaXIgJ25ldGVhc2VfbHly
-aWNzLmx1YScpLAogICAgICAgIChKb2luLVBhdGggJGV4dERpciAnbmV0ZWFzZV9wbGF5bGlzdC5s
-dWEnKSwKICAgICAgICAoSm9pbi1QYXRoICRleHREaXIgJ25ldGVhc2Vfc291cmNlcy5sdWEnKSwK
-ICAgICAgICAoSm9pbi1QYXRoICRleHREaXIgJ25ldGVhc2VfdW5pbnN0YWxsLmx1YScpLAogICAg
-ICAgIChKb2luLVBhdGggJG1vZERpciAnbmV0ZWFzZV9saWIubHVhJyksCiAgICAgICAgKEpvaW4t
-UGF0aCAkaW50RGlyICduZXRlYXNlX3RpY2tlci5sdWEnKQogICAgKQogICAgZm9yZWFjaCAoJGYg
-aW4gJHRhcmdldHMpIHsKICAgICAgICBpZiAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkZikgewog
-ICAgICAgICAgICBSZW1vdmUtSXRlbSAtTGl0ZXJhbFBhdGggJGYgLUZvcmNlIC1FcnJvckFjdGlv
-biBTdG9wCiAgICAgICAgICAgIGlmICgtbm90IChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRmKSkg
-ewogICAgICAgICAgICAgICAgU2F5ICgiICBb5bey5Yig6ZmkXSAiICsgKFNwbGl0LVBhdGggJGYg
-LUxlYWYpKSAxMAogICAgICAgICAgICAgICAgJGNvdW50KysKICAgICAgICAgICAgfSBlbHNlIHsK
-ICAgICAgICAgICAgICAgIHRocm93ICgi5pyq6IO95Yig6ZmkICIgKyAkZiArICLvvIzor7flhYjl
-hbPpl60gVkxDIOWQjumHjeivleOAgiIpCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICB9CiAg
-ICAkZXh0cmFGaWxlcyA9IEAoCiAgICAgICAgKEpvaW4tUGF0aCAkbHVhUm9vdCAnbmV0ZWFzZV9u
-b3dfcGxheWluZy5qc29uJyksCiAgICAgICAgKEpvaW4tUGF0aCAkZW52OlRFTVAgJ25ldGVhc2Vf
-bHlyaWNzLmhlYXJ0YmVhdCcpCiAgICApCiAgICBmb3JlYWNoICgkZiBpbiAkZXh0cmFGaWxlcykg
-ewogICAgICAgIGlmIChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRmKSB7CiAgICAgICAgICAgIFJl
-bW92ZS1JdGVtIC1MaXRlcmFsUGF0aCAkZiAtRm9yY2UgLUVycm9yQWN0aW9uIFNpbGVudGx5Q29u
-dGludWUKICAgICAgICAgICAgaWYgKC1ub3QgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGYpKSB7
-CiAgICAgICAgICAgICAgICBTYXkgKCIgIFvlt7LmuIXnkIZdICIgKyAoU3BsaXQtUGF0aCAkZiAt
-TGVhZikpCiAgICAgICAgICAgICAgICAkY291bnQrKwogICAgICAgICAgICB9CiAgICAgICAgfQog
-ICAgfQogICAgJHJjID0gSm9pbi1QYXRoICRlbnY6QVBQREFUQSAndmxjXHZsY3JjJwogICAgaWYg
-KFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJHJjKSB7CiAgICAgICAgJGxpbmVzID0gW1N5c3RlbS5D
-b2xsZWN0aW9ucy5HZW5lcmljLkxpc3Rbc3RyaW5nXV06Om5ldygpCiAgICAgICAgZm9yZWFjaCAo
-JGwgaW4gW1N5c3RlbS5JTy5GaWxlXTo6UmVhZEFsbExpbmVzKCRyYywgW1N5c3RlbS5UZXh0LkVu
-Y29kaW5nXTo6VVRGOCkpIHsgJGxpbmVzLkFkZCgkbCkgfQogICAgICAgICRjaGFuZ2VkID0gJGZh
-bHNlCiAgICAgICAgZm9yICgkaSA9IDA7ICRpIC1sdCAkbGluZXMuQ291bnQ7ICRpKyspIHsKICAg
-ICAgICAgICAgJGwgPSAkbGluZXNbJGldCiAgICAgICAgICAgIGlmICgkbCAtbWF0Y2ggJ15ccypl
-eHRyYWludGZccyo9JykgewogICAgICAgICAgICAgICAgJHYgPSAoJGwgLXNwbGl0ICc9JywgMilb
-MV0KICAgICAgICAgICAgICAgICRrZWVwID0gQCgpCiAgICAgICAgICAgICAgICBmb3JlYWNoICgk
-dG9rIGluICgkdiAtc3BsaXQgJywnKSkgeyAkdDIgPSAkdG9rLlRyaW0oKTsgaWYgKCR0MiAtbmUg
-JycgLWFuZCAkdDIgLW5lICdsdWFpbnRmJykgeyAka2VlcCArPSAkdDIgfSB9CiAgICAgICAgICAg
-ICAgICAkbmV3bGluZSA9IGlmICgka2VlcC5Db3VudCAtZ3QgMCkgeyAnZXh0cmFpbnRmPScgKyAo
-JGtlZXAgLWpvaW4gJywnKSB9IGVsc2UgeyAnI2V4dHJhaW50Zj0nIH0KICAgICAgICAgICAgICAg
-IGlmICgkbmV3bGluZSAtbmUgJGwpIHsgJGxpbmVzWyRpXSA9ICRuZXdsaW5lOyAkY2hhbmdlZCA9
-ICR0cnVlIH0KICAgICAgICAgICAgfSBlbHNlaWYgKCRsIC1tYXRjaCAnXlxzKmx1YS1pbnRmXHMq
-PVxzKm5ldGVhc2VfdGlja2VyXHMqJCcpIHsKICAgICAgICAgICAgICAgICRsaW5lc1skaV0gPSAn
-I2x1YS1pbnRmPWR1bW15JzsgJGNoYW5nZWQgPSAkdHJ1ZQogICAgICAgICAgICB9CiAgICAgICAg
-fQogICAgICAgIGlmICgkY2hhbmdlZCkgewogICAgICAgICAgICAkbmwgPSAiYHJgbiIKICAgICAg
-ICAgICAgV3JpdGUtVXRmOE5vQm9tICRyYyAoKCRsaW5lcyAtam9pbiAkbmwpICsgJG5sKQogICAg
-ICAgICAgICBTYXkgIiAgW+W3sui/mOWOn10gdmxjcmMg5a6a5pe25Zmo6YWN572u77yI5L+d55WZ
-5Y6f55WM6Z2i6K6+572u77yJIiAxMAogICAgICAgIH0KICAgIH0KICAgIGZvcmVhY2ggKCRkIGlu
-IEAoJGV4dERpciwgJG1vZERpciwgJGludERpcikpIHsKICAgICAgICBpZiAoVGVzdC1QYXRoIC1M
-aXRlcmFsUGF0aCAkZCkgewogICAgICAgICAgICBpZiAoQChHZXQtQ2hpbGRJdGVtIC1MaXRlcmFs
-UGF0aCAkZCAtRm9yY2UpLkNvdW50IC1lcSAwKSB7CiAgICAgICAgICAgICAgICBSZW1vdmUtSXRl
-bSAtTGl0ZXJhbFBhdGggJGQgLUZvcmNlIC1FcnJvckFjdGlvbiBTaWxlbnRseUNvbnRpbnVlCiAg
-ICAgICAgICAgIH0KICAgICAgICB9CiAgICB9CiAgICBTYXkgIiIKICAgIFNheSAoIuWNuOi9veWu
-jOaIkO+8jOWFsea4heeQhiAiICsgJGNvdW50ICsgIiDkuKrmj5Lku7bnm7jlhbPmlofku7bjgIIi
-KSAxMQogICAgJGNmZyA9IEpvaW4tUGF0aCAkbHVhUm9vdCAnbmV0ZWFzZV9zb3VyY2VzLmpzb24n
-CiAgICBpZiAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkY2ZnKSB7CiAgICAgICAgU2F5ICgi5L2g
-55qE6Ieq5a6a5LmJ5p2l5rqQ6YWN572u5bey5L+d55WZ5ZyoICIgKyAkY2ZnICsgIu+8iOWmgumc
-gOW9u+W6leWIoOmZpOivt+aJi+WKqOWIoOmZpOivpeaWh+S7tu+8iSIpCiAgICB9CiAgICBTYXkg
-Iuivt+mHjeaWsOaJk+W8gCBWTEMg5L2/5pu05pS555Sf5pWI44CCIiAxMQp9CnRyeSB7CiAgICBT
-YXkgIiIgMTEKICAgIFNheSAiPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09
-PT09IiAxMQogICAgU2F5ICIgIFZMQyDlpJrmnaXmupDpn7PkuZDmj5Lku7Ygwrcg5LiA6ZSu5a6J
-6KOFIiAxMQogICAgU2F5ICI9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09
-PT0iIDExCiAgICBTYXkgIiIKICAgIENoZWNrLVZsY1J1bm5pbmcKICAgICRmcm9tID0gJGVudjpQ
-S0dfU1JDCiAgICBpZiAoW3N0cmluZ106OklzTnVsbE9yV2hpdGVTcGFjZSgkZnJvbSkgLW9yIC1u
-b3QgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGZyb20pKSB7ICRmcm9tID0gKEdldC1Mb2NhdGlv
-bikuUGF0aCB9CiAgICBTYXkgKCLlronoo4XljIXnm67lvZXvvJoiICsgJGZyb20pCiAgICBTYXkg
-IuW8gOWni+WuieijhSA3IOS4quaPkuS7tuaWh+S7ti4uLiIKICAgIEludm9rZS1Db3JlSW5zdGFs
-bCAkZnJvbQogICAgU2F5ICIiCiAgICBTYXkgIuOAkOWuieijheaIkOWKn+OAkeWFqOmDqCA3IOS4
-quaPkuS7tuaWh+S7tuW3suWuieijheWIsOS9je+8gSIgMTAKICAgIFNheSAi6K+36YeN5paw5omT
-5byAIFZMQ++8jOWcqOmhtumDqOiPnOWNleOAjOinhuWbvuOAjeS4reWNs+WPr+eci+WIsCA1IOS4
-qumfs+S5kOaPkuS7tuiPnOWNlemhue+8iOWQq+mfs+S5kOadpea6kOeuoeeQhu+8ieOAgiIgMTAK
-ICAgIFNheSAi5Y6f6YWN572u5bey5aSH5Lu95Li6IHZsY3JjLmJhay1iZWZvcmUtbmV0ZWFzZS1z
-ZXR1cOOAgiIKICAgIFdhaXQtRW50ZXIKICAgIGV4aXQgMAp9IGNhdGNoIHsKICAgIFNheSAiIgog
-ICAgU2F5ICgi44CQ5a6J6KOF5pyq5a6M5oiQ44CRIiArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKSAx
-MgogICAgU2F5ICLor7fnoa7orqTlt7LlrozmlbTop6PljovljovnvKnljIXjgIHlubblrozlhajp
-gIDlh7ogVkxDIOWQju+8jOmHjeaWsOWPjOWHu+acrOiEmuacrOOAgiIgMTQKICAgIFdhaXQtRW50
-ZXIKICAgIGV4aXQgMQp9
+::POWERSHELL_SOURCE_BELOW::
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    $sig = '[DllImport("kernel32.dll")] public static extern bool SetConsoleOutputCP(uint c); [DllImport("kernel32.dll")] public static extern bool SetConsoleCP(uint c);'
+    $t = Add-Type -MemberDefinition $sig -Name 'CPOneClick' -Namespace Win32 -PassThru
+    $t::SetConsoleOutputCP(65001) | Out-Null
+    $t::SetConsoleCP(65001) | Out-Null
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+} catch {}
+function Say([string]$Text, [int]$Color = -1) {
+    if ($Color -ge 0) {
+        $old = [Console]::ForegroundColor
+        try { [Console]::ForegroundColor = [ConsoleColor]$Color } catch {}
+        [Console]::WriteLine($Text)
+        try { [Console]::ForegroundColor = $old } catch {}
+    } else {
+        [Console]::WriteLine($Text)
+    }
+}
+function Wait-Enter {
+    Say "" 11
+    Say "按回车键关闭本窗口..." 11
+    try { [void][Console]::In.ReadLine() } catch {}
+}
+function Check-VlcRunning {
+    $vp = Get-Process -Name vlc -ErrorAction SilentlyContinue
+    if ($vp) {
+        Say "[提示] 检测到 VLC 正在运行。为避免文件被占用，建议先关闭 VLC（含右下角托盘图标）。" 14
+        Say "       如果你已关闭，或希望继续尝试，请按回车继续..." 14
+        try { [void][Console]::In.ReadLine() } catch {}
+    }
+}
+function Get-Sha256Text([string]$Path) {
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($bytes))) } finally { $sha.Dispose() }
+}
+function Write-Utf8NoBom([string]$Path, [string]$Text) {
+    [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Apply-InstallVlcrc {
+    $rc = Join-Path $env:APPDATA 'vlc\vlcrc'
+    $rcDir = Split-Path $rc -Parent
+    if (-not (Test-Path -LiteralPath $rcDir)) { $null = New-Item -ItemType Directory -Force -Path $rcDir }
+    if (-not (Test-Path -LiteralPath $rc)) { Write-Utf8NoBom $rc "" }
+    $bak = $rc + '.bak-before-netease-setup'
+    if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $rc -Destination $bak -Force }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($l in [System.IO.File]::ReadAllLines($rc, [System.Text.Encoding]::UTF8)) { $lines.Add($l) }
+    $hasExtra = $false; $hasIntf = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $l = $lines[$i]
+        if ($l -match '^\s*extraintf\s*=') {
+            $v = ($l -split '=', 2)[1]
+            $tokens = @()
+            foreach ($tok in ($v -split ',')) { $t2 = $tok.Trim(); if ($t2 -ne '' -and $t2 -ne 'luaintf') { $tokens += $t2 } }
+            $tokens += 'luaintf'
+            $lines[$i] = 'extraintf=' + ($tokens -join ',')
+            $hasExtra = $true
+        } elseif ($l -match '^\s*lua-intf\s*=') {
+            $lines[$i] = 'lua-intf=netease_ticker'
+            $hasIntf = $true
+        }
+    }
+    if (-not $hasExtra) {
+        $done = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^#extraintf=') { $lines[$i] = 'extraintf=luaintf'; $done = $true; break }
+        }
+        if (-not $done) { $lines.Add('extraintf=luaintf') }
+    }
+    if (-not $hasIntf) {
+        $done = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^#lua-intf=') { $lines[$i] = 'lua-intf=netease_ticker'; $done = $true; break }
+        }
+        if (-not $done) { $lines.Add('lua-intf=netease_ticker') }
+    }
+    $nl = "`r`n"
+    Write-Utf8NoBom $rc (($lines -join $nl) + $nl)
+}
+function Invoke-CoreInstall([string]$FromDir) {
+    $luaRoot = Join-Path $env:APPDATA 'vlc\lua'
+    $extDir = Join-Path $luaRoot 'extensions'
+    $modDir = Join-Path $luaRoot 'modules'
+    $intDir = Join-Path $luaRoot 'intf'
+    foreach ($d in @($extDir, $modDir, $intDir)) {
+        if (-not (Test-Path -LiteralPath $d)) { $null = New-Item -ItemType Directory -Force -Path $d }
+    }
+    $map = @(
+        @{ N='netease_search.lua';   D=$extDir },
+        @{ N='netease_lyrics.lua';   D=$extDir },
+        @{ N='netease_playlist.lua'; D=$extDir },
+        @{ N='netease_sources.lua';  D=$extDir },
+        @{ N='netease_uninstall.lua';D=$extDir },
+        @{ N='netease_lib.lua';      D=$modDir },
+        @{ N='netease_ticker.lua';   D=$intDir }
+    )
+    foreach ($m in $map) {
+        $s = Join-Path $FromDir $m.N
+        if (-not (Test-Path -LiteralPath $s)) { throw ("插件包缺少文件：" + $m.N) }
+        $dst = Join-Path $m.D $m.N
+        try {
+            Copy-Item -LiteralPath $s -Destination $dst -Force
+        } catch {
+            throw ("无法写入 " + $m.N + "（文件可能正被 VLC 占用，请完全关闭 VLC 后重试）：" + $_.Exception.Message)
+        }
+        if ((Get-Sha256Text $s) -ne (Get-Sha256Text $dst)) { throw ("文件写入校验未通过：" + $m.N) }
+        Say ("  [已安装] " + $m.N) 10
+    }
+    Apply-InstallVlcrc
+    Say "  [已配置] VLC 定时器接口（extraintf=luaintf，lua-intf=netease_ticker），主界面保持 Qt 不变" 10
+}
+function Invoke-CoreUninstall {
+    $luaRoot = Join-Path $env:APPDATA 'vlc\lua'
+    $extDir = Join-Path $luaRoot 'extensions'
+    $modDir = Join-Path $luaRoot 'modules'
+    $intDir = Join-Path $luaRoot 'intf'
+    $count = 0
+    $targets = @(
+        (Join-Path $extDir 'netease_search.lua'),
+        (Join-Path $extDir 'netease_lyrics.lua'),
+        (Join-Path $extDir 'netease_playlist.lua'),
+        (Join-Path $extDir 'netease_sources.lua'),
+        (Join-Path $extDir 'netease_uninstall.lua'),
+        (Join-Path $modDir 'netease_lib.lua'),
+        (Join-Path $intDir 'netease_ticker.lua')
+    )
+    foreach ($f in $targets) {
+        if (Test-Path -LiteralPath $f) {
+            Remove-Item -LiteralPath $f -Force -ErrorAction Stop
+            if (-not (Test-Path -LiteralPath $f)) {
+                Say ("  [已删除] " + (Split-Path $f -Leaf)) 10
+                $count++
+            } else {
+                throw ("未能删除 " + $f + "，请先关闭 VLC 后重试。")
+            }
+        }
+    }
+    $extraFiles = @(
+        (Join-Path $luaRoot 'netease_now_playing.json'),
+        (Join-Path $env:TEMP 'netease_lyrics.heartbeat')
+    )
+    foreach ($f in $extraFiles) {
+        if (Test-Path -LiteralPath $f) {
+            Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $f)) {
+                Say ("  [已清理] " + (Split-Path $f -Leaf))
+                $count++
+            }
+        }
+    }
+    $rc = Join-Path $env:APPDATA 'vlc\vlcrc'
+    if (Test-Path -LiteralPath $rc) {
+        $lines = [System.Collections.Generic.List[string]]::new()
+        foreach ($l in [System.IO.File]::ReadAllLines($rc, [System.Text.Encoding]::UTF8)) { $lines.Add($l) }
+        $changed = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $l = $lines[$i]
+            if ($l -match '^\s*extraintf\s*=') {
+                $v = ($l -split '=', 2)[1]
+                $keep = @()
+                foreach ($tok in ($v -split ',')) { $t2 = $tok.Trim(); if ($t2 -ne '' -and $t2 -ne 'luaintf') { $keep += $t2 } }
+                $newline = if ($keep.Count -gt 0) { 'extraintf=' + ($keep -join ',') } else { '#extraintf=' }
+                if ($newline -ne $l) { $lines[$i] = $newline; $changed = $true }
+            } elseif ($l -match '^\s*lua-intf\s*=\s*netease_ticker\s*$') {
+                $lines[$i] = '#lua-intf=dummy'; $changed = $true
+            }
+        }
+        if ($changed) {
+            $nl = "`r`n"
+            Write-Utf8NoBom $rc (($lines -join $nl) + $nl)
+            Say "  [已还原] vlcrc 定时器配置（保留原界面设置）" 10
+        }
+    }
+    foreach ($d in @($extDir, $modDir, $intDir)) {
+        if (Test-Path -LiteralPath $d) {
+            if (@(Get-ChildItem -LiteralPath $d -Force).Count -eq 0) {
+                Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    Say ""
+    Say ("卸载完成，共清理 " + $count + " 个插件相关文件。") 11
+    $cfg = Join-Path $luaRoot 'netease_sources.json'
+    if (Test-Path -LiteralPath $cfg) {
+        Say ("你的自定义来源配置已保留在 " + $cfg + "（如需彻底删除请手动删除该文件）")
+    }
+    Say "请重新打开 VLC 使更改生效。" 11
+}
+try {
+    Say "" 11
+    Say "==========================================" 11
+    Say "  VLC 多来源音乐插件 · 一键安装" 11
+    Say "==========================================" 11
+    Say ""
+    Check-VlcRunning
+    $from = $env:PKG_SRC
+    if ([string]::IsNullOrWhiteSpace($from) -or -not (Test-Path -LiteralPath $from)) { $from = (Get-Location).Path }
+    Say ("安装包目录：" + $from)
+    Say "开始安装 7 个插件文件..."
+    Invoke-CoreInstall $from
+    Say ""
+    Say "【安装成功】全部 7 个插件文件已安装到位！" 10
+    Say "请重新打开 VLC，在顶部菜单「视图」中即可看到 5 个音乐插件菜单项（含音乐来源管理）。" 10
+    Say "原配置已备份为 vlcrc.bak-before-netease-setup。"
+    Wait-Enter
+    exit 0
+} catch {
+    Say ""
+    Say ("【安装未完成】" + $_.Exception.Message) 12
+    Say "请确认已完整解压压缩包、并完全退出 VLC 后，重新双击本脚本。" 14
+    Wait-Enter
+    exit 1
+}
