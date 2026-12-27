@@ -5,27 +5,41 @@
 
 ---
 
-## 📥 直接下载（点链接即可下载文件）
+## 📥 一键下载 / 一键安装（点一下就行，不用手动找文件放目录）
 
-### ⭐ 一键下载完整安装包（推荐，内含全部 10 个文件）
+### 🚀 一键自动安装（最省事，只用一个文件，推荐！）
+
+**👉 [点这里获取「一键自动安装.cmd」](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/一键自动安装.cmd)**（打开后点页面右上角的 **↓ 下载图标（Download raw file）** 保存到电脑）
+
+下载好以后，**双击运行这一个 `.cmd` 文件**就全部搞定：
+它会自动从本仓库下载最新插件包 → 自动解压 → 自动安装到 VLC → 自动清理临时文件，**全程不用你手动解压，也不用管 `.lua` 文件要放到哪个文件夹**。
+
+> 小提示：运行前请先关闭 VLC；若浏览器提示脚本文件安全确认，选择「保留/仍要下载」即可。
+
+### 📦 一键下载完整安装包（ZIP 压缩包，点链接直接下载）
 
 **👉 [点击这里直接下载完整安装包（ZIP 压缩包）](https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip)**
 
-> 下载后是一个 `.zip` 压缩包，**右键 → 全部解压** 到任意文件夹，双击里面的 **`一键安装VLC音乐插件.cmd`** 即可自动安装（想卸载就双击 `一键卸载VLC音乐插件.cmd`）。注意：不要只单独下载 `.cmd` 脚本，它需要压缩包里的 7 个 `.lua` 文件放在一起才能安装！
+只需简单 3 步：**① 下载后右键「全部解压」 → ② 关闭 VLC，双击解压文件夹里的 `一键安装VLC音乐插件.cmd` → ③ 重新打开 VLC**，顶部「视图」菜单即可看到 5 个音乐插件功能。
 
-也可以在仓库右上角点击绿色 **`Code` → `Download ZIP`** 下载同样的完整压缩包。
+### 🗑️ 一键卸载（独立单文件，单独下载就能彻底卸载）
 
-### 📄 单独下载某个插件文件（进阶，按需自取）
+**👉 [点这里获取「一键卸载VLC音乐插件.cmd」](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/一键卸载VLC音乐插件.cmd)**（同样点右上角下载图标保存，下载后双击运行即可自动卸载全部插件并还原配置）
 
-点下面链接进入对应文件页面，再点页面右上角的 **下载图标（Download raw file）** 即可单独保存该文件：
+<details>
+<summary>🔧 高级选项：只想单独下载某一个 .lua 源码文件？（一般不需要，点击这里展开）</summary>
 
-- [netease_lib.lua（共享核心库，除歌词/歌单外多数扩展都依赖它，放 `lua\modules\`）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_lib.lua)
-- [netease_search.lua（多来源音乐搜索扩展）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_search.lua)
-- [netease_lyrics.lua（多源逐句滚动歌词扩展）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_lyrics.lua)
-- [netease_sources.lua（音乐来源管理扩展）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_sources.lua)
-- [netease_playlist.lua（歌单/榜单导入扩展）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_playlist.lua)
+点下面链接进入文件页，再点右上角下载图标即可单独保存（注意各文件需放到对应目录才能工作，所以普通用户推荐直接用上方一键安装）：
+
+- [netease_lib.lua（共享核心库，放 `lua\modules\`）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_lib.lua)
+- [netease_search.lua（多来源音乐搜索）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_search.lua)
+- [netease_lyrics.lua（多源逐句滚动歌词）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_lyrics.lua)
+- [netease_sources.lua（音乐来源管理）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_sources.lua)
+- [netease_playlist.lua（歌单/榜单导入）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_playlist.lua)
 - [netease_uninstall.lua（VLC 内一键卸载扩展）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_uninstall.lua)
 - [netease_ticker.lua（歌词滚动定时器，放 `lua\intf\`）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_ticker.lua)
+
+</details>
 
 ---
 
