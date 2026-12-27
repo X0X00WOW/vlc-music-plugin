@@ -7,38 +7,38 @@
 
 ---
 
-## 📥 一键下载与安装（3 种方式任选，推荐第 1 种）
+## 📥 一键下载与安装（点下面链接直接下载文件，推荐第 1 个）
 
-### 🚀 方式一：一键自动安装（最省事，只需下载 1 个文件）
+### 🚀 1. 一键自动安装（最省事，只下载 1 个文件）
 
-**👉 [点击下载「一键自动安装.cmd」](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/一键自动安装.cmd)**（打开后点右上角的 **↓ 下载图标 Download raw file** 保存到电脑）
+**👉 [点这里直接下载「一键自动安装」脚本（install-online.cmd）](https://github.com/X0X00WOW/vlc-music-plugin/releases/download/v2.0.0/install-online.cmd)**
 
-1. 下载后**双击这一个 `.cmd` 文件**（如果 Windows SmartScreen 弹出蓝色提示，点「更多信息」→「仍要运行」）；
-2. 它会自动从本仓库下载最新插件包、自动合并清理旧版插件、自动完成全部配置并清理临时文件；
-3. 安装完成后**完全关闭并重新打开 VLC**，点击顶部菜单 **「视图」→「音乐聚合播放器」**，即可弹出专属播放屏幕！
+1. 点上面链接，浏览器**直接下载** `install-online.cmd`（无需解压，文件名不影响使用）；
+2. **双击运行**（若 Windows SmartScreen 弹蓝色提示，点「更多信息」→「仍要运行」）；
+3. 脚本会自动下载最新插件包、自动合并清理旧版 5 个分散插件、自动写好配置；
+4. 完成后**重新打开 VLC**，点顶部菜单 **「视图」→「音乐聚合播放器」**，专属播放屏就会弹出！
 
-### 📦 方式二：一键下载完整 ZIP 压缩包（离线本地安装）
+### 📦 2. 完整 ZIP 安装包（离线本地安装，内含中文名一键脚本）
 
-**👉 [点击这里直接下载完整安装包 ZIP](https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip)**
+**👉 [点这里直接下载完整安装包 VLC-Music-Player-v2.0.0.zip](https://github.com/X0X00WOW/vlc-music-plugin/releases/download/v2.0.0/VLC-Music-Player-v2.0.0.zip)** ｜ [备用：GitHub 自动打包 main.zip](https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip)
 
-只需 3 步：**① 右键「全部解压」 → ② 关闭 VLC，双击解压文件夹里的 `一键安装VLC音乐插件.cmd` → ③ 重新打开 VLC，点「视图 → 音乐聚合播放器」**。
+只需 3 步：**① 右键「全部解压」 → ② 关闭 VLC，双击里面的中文名 `一键安装VLC音乐插件.cmd` → ③ 重开 VLC，点「视图 → 音乐聚合播放器」**。
 
-### 🗑️ 一键卸载（独立脚本文件，单独下载就能彻底卸载）
+### 🗑️ 3. 一键卸载（独立脚本，单独下载即可卸载干净）
 
-**👉 [点击下载「一键卸载VLC音乐插件.cmd」](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/一键卸载VLC音乐插件.cmd)**
+**👉 [点这里直接下载「一键卸载」脚本（uninstall.cmd）](https://github.com/X0X00WOW/vlc-music-plugin/releases/download/v2.0.0/uninstall.cmd)**
 
-下载后双击即可自动清理新旧全部插件文件并还原 VLC 网络配置；你的自定义来源配置与收藏夹默认保留。也可以直接在播放屏的「设置 → 卸载插件」里一键卸载。
+下载后双击即可自动清理新旧全部插件文件并还原 VLC 网络配置；你的自定义来源配置与收藏夹默认保留。也可以直接在播放屏「设置 → 卸载插件」里一键卸载。
 
 <details>
-<summary>📎 想要单独下载某个源码文件？（一般不需要，点击展开下载链接）</summary>
+<summary>📎 更多单独文件下载（一般不需要，点击展开）</summary>
 
-普通用户直接用上方一键安装即可；如需单独研究源码，点链接进入文件页再点右上角下载图标：
-
+- [一键本地安装脚本（install-offline.cmd，ZIP 包内同款）](https://github.com/X0X00WOW/vlc-music-plugin/releases/download/v2.0.0/install-offline.cmd)
 - [netease_player.lua（唯一 VLC 菜单扩展入口，放 lua\extensions\）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_player.lua)
 - [netease_lib.lua（共享核心库，放 lua\modules\）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_lib.lua)
 - [netease_api.lua（聚合播放屏后端接口，放 lua\modules\）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/netease_api.lua)
 - [music_player.html（专属播放屏前端，放 lua\http\music\index.html）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/music_player.html)
-- [一键安装VLC音乐插件.cmd（ZIP 包内离线安装脚本）](https://github.com/X0X00WOW/vlc-music-plugin/blob/main/一键安装VLC音乐插件.cmd)
+- 全部版本与历史附件：[GitHub Releases 页面](https://github.com/X0X00WOW/vlc-music-plugin/releases)
 
 </details>
 
