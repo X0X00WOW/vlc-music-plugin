@@ -310,7 +310,7 @@ function Invoke-CoreUninstall {
     $vlcDir = Get-VlcInstallDir
     if ($rootIdx -and (Test-Path -LiteralPath $rootIdx)) {
         $txt = [System.IO.File]::ReadAllText($rootIdx)
-        if ($txt -like '*location.href="/music/"*' -or $txt -like '*location.href="/music/"'*') {
+        if ($txt.Contains('location.href="/music/"') -or $txt.Contains('url=/music/')) {
             $origIdx = if ($vlcDir) { Join-Path $vlcDir 'lua\http\index.html' } else { $null }
             if ($origIdx -and (Test-Path -LiteralPath $origIdx)) { Copy-Item -LiteralPath $origIdx -Destination $rootIdx -Force }
             else { Remove-Item -LiteralPath $rootIdx -Force -ErrorAction SilentlyContinue }
