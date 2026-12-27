@@ -341,11 +341,87 @@ body.is-paused .nf-cover{transform:scale(.95)}
 /* 响应式适配 */
 @media (max-width:1100px){
   .new-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .nf-body{padding:10px 5% 0;gap:26px}
-  .nf-song-title{font-size:36px}
-  .lyric-line.cur{transform:scale(1.1)}
+  .nf-body{padding:10px 4% 0;gap:20px}
+  .nf-song-title{font-size:34px}
+  .lyric-line.cur{transform:scale(1.06)}
   .bar-right{width:140px}
 }
+/* 窄屏/高缩放屏专属适配：保证顶部胶囊、背景按钮、封面与歌词完整显示不裁切 */
+@media (max-width:980px){
+  .nf-top{padding:16px 18px 0;justify-content:space-between;gap:8px}
+  .nf-switch{margin:0 auto;padding:3px}
+  .nf-switch button{padding:6px 18px;font-size:12.5px}
+  .nf-tools{position:static;right:auto;top:auto;flex-shrink:0}
+  .nf-tool-btn{height:32px;padding:0 11px;font-size:11.5px}
+  .nf-body{padding:8px 24px 0;gap:18px}
+  .nf-left{width:56%}
+  .nf-right{width:40%;flex-shrink:0}
+  .nf-cover-wrap{width:min(33vw,260px,36vh);border-radius:20px}
+  .nf-song-title{font-size:clamp(26px,4.8vw,40px);margin-bottom:8px}
+  .nf-artist{font-size:16px;margin-bottom:10px}
+  .nf-mini-acts{margin-bottom:12px}
+  .lyric-line{font-size:clamp(15px,2.2vw,20px);line-height:1.55}
+  .nf-bottom{padding:8px 16px 14px;gap:10px}
+  .nf-mid{gap:10px}
+  .nf-acts{gap:6px}
+  .nf-acts .capsule-ctrl{padding:6px 14px;gap:14px}
+}
+
+/* ===== 全窗口尺寸/比例自适应布局（最终覆盖层） ===== */
+.now-full { height: 100vh; height: 100dvh; }
+.nf-top { display: grid !important; grid-template-columns: 1fr auto 1fr !important; align-items: center !important; padding: clamp(10px, 2vh, 22px) clamp(14px, 3.2vw, 40px) 0 !important; gap: 8px; position: relative; z-index: 4; }
+.nf-switch { grid-column: 2 !important; grid-row: 1 !important; margin: 0 !important; position: static !important; transform: none !important; justify-self: center; flex-shrink: 0; }
+.nf-tools { grid-column: 3 !important; grid-row: 1 !important; position: static !important; justify-self: end !important; right: auto !important; top: auto !important; flex-shrink: 0; display: flex; gap: 8px; }
+.nf-switch button { padding: clamp(6px, 1vh, 8px) clamp(14px, 2.2vw, 28px) !important; font-size: clamp(12px, 1.6vh, 13.5px) !important; white-space: nowrap; }
+.nf-tool-btn { height: 34px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+
+.nf-body { flex: 1 1 auto !important; min-height: 0 !important; width: 100% !important; max-width: 1600px !important; display: flex !important; align-items: stretch !important; justify-content: center !important; padding: 6px 4% 4px !important; gap: clamp(16px, 4vw, 64px) !important; }
+.nf-left { flex: 1 1 0 !important; width: auto !important; max-width: none !important; height: auto !important; max-height: none !important; min-height: 0 !important; display: flex !important; flex-direction: column !important; justify-content: flex-start !important; padding-top: 0 !important; }
+.nf-from, .nf-song-title, .nf-artist, .nf-mini-acts, .nf-divider, .nf-subtabs, .lyric-src-tag { flex-shrink: 0 !important; }
+.nf-song-title { font-size: clamp(26px, 5.4vh, 44px) !important; margin-bottom: 6px !important; line-height: 1.15 !important; }
+.nf-artist { font-size: clamp(14px, 2.2vh, 19px) !important; margin-bottom: clamp(8px, 1.6vh, 16px) !important; }
+.nf-mini-acts { margin-bottom: clamp(6px, 1.2vh, 12px) !important; }
+.nf-divider { margin: 4px 0 !important; }
+.nf-subtabs { margin-bottom: 2px !important; }
+.lyric-view { flex: 1 1 auto !important; min-height: 70px !important; max-height: none !important; height: auto !important; width: 100% !important; }
+.lyric-line { font-size: clamp(15px, 2.3vh, 20px) !important; line-height: 1.5 !important; padding: clamp(6px, 1.1vh, 11px) 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyric-line.cur { transform: scale(1.08) !important; }
+.lyric-src-tag { margin-top: 4px !important; padding-bottom: 2px; flex-wrap: wrap; }
+
+.nf-right { flex: 0 1 clamp(170px, 35vw, 420px) !important; width: auto !important; height: auto !important; align-self: center !important; display: flex !important; align-items: center !important; justify-content: center !important; max-height: 100% !important; min-width: 130px !important; }
+.nf-cover-wrap { width: 100% !important; max-width: min(100%, 40vh) !important; aspect-ratio: 1 / 1 !important; margin: 0 auto !important; border-radius: clamp(14px, 2.2vw, 26px) !important; }
+.nf-cover { border-radius: inherit !important; }
+
+.nf-bottom { flex-shrink: 0 !important; padding: 8px 4% 14px !important; gap: 14px !important; }
+.nf-queue-page { flex: 1 1 auto !important; min-height: 0 !important; }
+
+@media (max-width: 700px) {
+  .nf-top { padding: 10px 14px 0 !important; gap: 6px; }
+  .nf-switch button { padding: 6px 14px !important; font-size: 12px !important; }
+  .nf-tool-btn { height: 30px !important; padding: 0 9px !important; font-size: 11px !important; }
+  .nf-tools { gap: 6px; }
+  .nf-body { padding: 4px 18px 2px !important; gap: 18px !important; }
+  .nf-right { flex-basis: clamp(135px, 31vw, 220px) !important; min-width: 115px !important; }
+  .nf-cover-wrap { max-width: min(100%, 32vh) !important; }
+  .lyric-line { font-size: clamp(13px, 2.1vw, 17px) !important; padding: clamp(4px, 1vh, 8px) 0 !important; }
+  .nf-bottom { padding: 6px 12px 10px !important; gap: 10px !important; }
+}
+@media (max-width: 600px) {
+  .nf-tool-btn { padding: 0 7px !important; font-size: 10.5px !important; }
+  .nf-switch button { padding: 5px 10px !important; font-size: 11.5px !important; }
+  .nf-body { padding: 4px 14px 2px !important; gap: 12px !important; }
+  .nf-right { flex-basis: 31% !important; min-width: 90px !important; }
+  .nf-bottom { flex-wrap: nowrap !important; gap: 6px !important; padding: 4px 10px 8px !important; }
+  .nf-mid { min-width: 0 !important; flex: 1 1 auto !important; }
+}
+@media (max-height: 480px) {
+  .nf-from, .nf-divider { display: none !important; }
+  .nf-song-title { font-size: 24px !important; margin-bottom: 2px !important; }
+  .nf-artist { margin-bottom: 4px !important; font-size: 13px !important; }
+  .nf-mini-acts { margin-bottom: 2px !important; }
+  .nf-bottom { padding: 4px 12px 8px !important; }
+}
+
 </style>
 </head>
 <body>
@@ -1226,12 +1302,13 @@ bindSeek("bar-prog"); bindSeek("nf-prog");
 const VOL_PLACEHOLDER = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%232d3aa0'/><stop offset='1' stop-color='%23161d52'/></linearGradient></defs><rect width='100' height='100' rx='16' fill='url(#g)'/><circle cx='37' cy='66' r='10' fill='%23ffffff' fill-opacity='.88'/><rect x='43.5' y='25' width='7' height='41' fill='%23ffffff' fill-opacity='.88'/><path d='M43 25 L70 20 L70 30 L43 35 Z' fill='%23ffffff' fill-opacity='.88'/></svg>");
 let volSendTimer = null, volLastSent = 0, volTipTimer = null, volLocalTs = 0;
 function clampVol(p) { p = Number(p); if (!isFinite(p)) p = 100; return Math.max(0, Math.min(100, Math.round(p * 10) / 10)); }
-function applyVolUI(v) {
-  const n = clampVol(v), dispN = Math.round(n);
+function applyVolUI(v, precise) {
+  const n = clampVol(v);
+  const dispTxt = precise ? (Math.round(n * 10) / 10).toFixed(1) + "%" : (Math.round(n) + "%");
   if ($("vol-fill")) $("vol-fill").style.width = n + "%";
   if ($("nf-vol-fill")) $("nf-vol-fill").style.width = n + "%";
-  if ($("vol-num")) $("vol-num").textContent = dispN + "%";
-  if ($("nf-vol-num")) $("nf-vol-num").textContent = dispN + "%";
+  if ($("vol-num")) $("vol-num").textContent = dispTxt;
+  if ($("nf-vol-num")) $("nf-vol-num").textContent = dispTxt;
   if ($("bar-vol-icon")) $("bar-vol-icon").setAttribute("href", n > 0 ? "#i-vol" : "#i-vol-mute");
   if ($("nf-vol-icon")) $("nf-vol-icon").setAttribute("href", n > 0 ? "#i-vol" : "#i-vol-mute");
 }
@@ -1244,7 +1321,7 @@ function showVolTip(v) {
     document.body.appendChild(el);
   }
   const muted = v <= 0;
-  el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;min-width:78px"><svg style="width:19px;height:19px;fill:#fff"><use href="${muted ? '#i-vol-mute' : '#i-vol'}"/></svg><span>${muted ? '已静音' : '音量 ' + v + '%'}</span></span><span style="width:90px;height:5px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden;display:inline-block"><i style="display:block;height:100%;width:${v}%;background:#7dd3fc;border-radius:4px"></i></span>`;
+  el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;min-width:96px"><svg style="width:19px;height:19px;fill:#fff"><use href="${muted ? '#i-vol-mute' : '#i-vol'}"/></svg><span>${muted ? '已静音' : '音量 ' + (Math.round(v * 10) / 10).toFixed(1) + '%'}</span></span><span style="width:90px;height:5px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden;display:inline-block"><i style="display:block;height:100%;width:${Math.min(100, v)}%;background:#7dd3fc;border-radius:4px"></i></span>`;
   el.style.opacity = "1";
   el.style.transform = "translateX(-50%) translateY(0)";
   clearTimeout(volTipTimer);
@@ -1254,17 +1331,18 @@ function sendVolumeNow(val256) {
   // 直接走专用 volume 直控接口（不经 processcommands），且不触发 pollState 防止旧音量回写抢状态
   return api({ action: "control", command: "volume", val: String(val256) }, 8000).catch(() => {});
 }
-function setVolumePct(pct, showTip) {
-  const v = clampVol(pct);
+function setVolumePct(pct, showTip, precise) {
+  const v = Math.max(0, Math.min(200, Number(pct) || 0));
   App.st.volume = v; volLocalTs = Date.now();
-  applyVolUI(v);
+  applyVolUI(v, precise !== undefined ? precise : !!App._volPreciseMode);
   const val256 = Math.round(v * 2.56);
+  App._vol256 = val256;
   window._volPending256 = val256;
   const now = Date.now();
   clearTimeout(volSendTimer);
-  if (now - volLastSent >= 90) { volLastSent = now; sendVolumeNow(val256); }
-  else { volSendTimer = setTimeout(() => { volLastSent = Date.now(); sendVolumeNow(window._volPending256); }, 90 - (now - volLastSent)); }
-  if (showTip) showVolTip(Math.round(v));
+  if (now - volLastSent >= 70) { volLastSent = now; sendVolumeNow(val256); }
+  else { volSendTimer = setTimeout(() => { volLastSent = Date.now(); sendVolumeNow(window._volPending256); }, 70 - (now - volLastSent)); }
+  if (showTip) showVolTip(precise ? v : (Math.round(v * 10) / 10));
   return v;
 }
 function bindVolWheel(el) {
@@ -1272,12 +1350,24 @@ function bindVolWheel(el) {
   el.addEventListener("wheel", e => {
     e.preventDefault();
     e.stopPropagation();
-    const abs = Math.abs(e.deltaY || 0);
-    if (!abs) return;
-    // 精细音量调节：单格滚轮严格 ±1%（快滚合并 deltaY 时按真实格数折算不丢格），触控板微滑 ±0.5%
-    const unit = abs >= 50 ? Math.min(20, Math.max(1, Math.round(abs / 100))) : 0.5;
-    const dir = e.deltaY < 0 ? 1 : -1;
-    setVolumePct((App.st.volume || 0) + dir * unit, true);
+    const dy = e.deltaY || 0;
+    if (!dy) return;
+    App._volPreciseMode = true;
+    // 以 VLC 原生刻度（0~256 对应 0%~100%，1 刻度 = 0.39%）为唯一真源做精细步进
+    let cur256 = (typeof App._vol256 === "number" && isFinite(App._vol256)) ? App._vol256 : Math.round((App.st.volume || 0) * 2.56);
+    // 滚轮余数累积：普通滚轮每满 120 为 1 格；触控板平滑小增量每满 24 为微步，绝不多跳也不吞步
+    App._volWheelAcc = (App._volWheelAcc || 0) + dy;
+    const threshold = Math.abs(dy) < 50 ? 24 : 120;
+    let steps = 0;
+    while (App._volWheelAcc <= -threshold) { steps += 1; App._volWheelAcc += threshold; }
+    while (App._volWheelAcc >= threshold) { steps -= 1; App._volWheelAcc -= threshold; }
+    if (steps !== 0) {
+      const next256 = Math.max(0, Math.min(512, cur256 + steps));
+      setVolumePct(next256 / 2.56, true, true);
+    } else {
+      // 尚未满一格时也实时刷新气泡，让用户看到正在微调累积中
+      showVolTip(cur256 / 2.56);
+    }
   }, { passive: false });
 }
 $("nf-vol-track").addEventListener("click", e => {
@@ -1312,8 +1402,18 @@ async function _pollStateInner() {
     const st = await api({ action: "state" }, 12000);
     const rttSec = (Date.now() - tStart) / 1000;
     const prevVol = App.st ? App.st.volume : undefined;
+    const prev256 = (typeof App._vol256 === "number") ? App._vol256 : undefined;
     st.queue = asArr(st.queue); App.st = st; App.lastTick = Date.now();
-    if (Date.now() - volLocalTs < 1200 && prevVol !== undefined) App.st.volume = prevVol;
+    if (Date.now() - volLocalTs < 1200 && prevVol !== undefined) {
+      App.st.volume = prevVol;
+      App._vol256 = prev256;
+    } else if (typeof st.vol256 === "number") {
+      App._vol256 = st.vol256;
+      st.volume = st.vol256 / 2.56;
+      App.st.volume = st.volume;
+    } else {
+      App._vol256 = Math.round((st.volume || 0) * 2.56);
+    }
     // 用 position*length 获得毫秒级精确时间锚点，通过微调播放速率收敛误差（绝不把 smoothTime 往回拨）
     let preciseT = (typeof st.position === "number" && st.position > 0 && st.length > 0) ? (st.position * st.length) : (st.time || 0);
     const trackId = String(st.currentplid || "") + "|" + (st.title || "");
@@ -1354,7 +1454,7 @@ function renderStateUI() {
   } else {
     if ($("bar-cover").getAttribute("src") !== VOL_PLACEHOLDER) $("bar-cover").src = VOL_PLACEHOLDER;
   }
-  if (Date.now() - volLocalTs > 1100) applyVolUI(st.volume);
+  applyVolUI(st.volume, App._volPreciseMode);
 
   // 循环/随机图标状态
   $("btn-random").classList.toggle("active", !!st.random);
@@ -1363,9 +1463,7 @@ function renderStateUI() {
   $("nf-rep-btn").classList.toggle("active", !!(st.loop || st.repeat_one));
   $("bar-rep-icon").setAttribute("href", st.repeat_one ? "#i-repeat1" : "#i-repeat");
   $("nf-rep-icon").setAttribute("href", st.repeat_one ? "#i-repeat1" : "#i-repeat");
-  $("bar-vol-icon").setAttribute("href", st.volume > 0 ? "#i-vol" : "#i-vol-mute");
-  $("vol-fill").style.width = Math.min(100, st.volume || 0) + "%";
-  if ($("nf-vol-fill")) $("nf-vol-fill").style.width = Math.min(100, st.volume || 0) + "%";
+  if ($("bar-vol-icon")) $("bar-vol-icon").setAttribute("href", st.volume > 0 ? "#i-vol" : "#i-vol-mute");
   if ($("nf-vol-icon")) $("nf-vol-icon").setAttribute("href", st.volume > 0 ? "#i-vol" : "#i-vol-mute");
 
   // 播放屏大封面与信息
@@ -1582,10 +1680,13 @@ function updateLyricScroll(smoothSec, force) {
     const viewLines = App.lyric.viewLines || [];
     if (!viewLines.length) return;
     e.preventDefault();
+    e.stopPropagation();
     const box = $("lyric-inner");
     let curY = App._lastAutoY !== undefined ? App._lastAutoY : 0;
     if (App.lyricManualUntil && Date.now() < App.lyricManualUntil && App._manualBaseY !== undefined) curY = App._manualBaseY;
-    let nextY = curY + e.deltaY * 0.7;
+    // 自然方向：滚轮向下滚（deltaY>0）-> nextY 减小 -> 歌词往上走查看后面的句子；向上滚反之
+    let step = Math.min(120, Math.max(20, Math.abs(e.deltaY) * 0.8));
+    let nextY = curY + (e.deltaY < 0 ? step : -step);
     const maxOff = 40;
     const minOff = -box.scrollHeight + 40;
     if (nextY > maxOff) nextY = maxOff;
@@ -1635,7 +1736,7 @@ function openNowFull(tab) {
   setNfTab(tab || App.nfTab);
   setLeftView(App.leftView);
 }
-function closeNowFull() { App.nfOpen = false; $("now-full").classList.remove("open"); }
+function closeNowFull() { if (location.search.indexOf("desktop=1") >= 0 && window.chrome && window.chrome.webview) { window.chrome.webview.postMessage("close_embed"); return; } App.nfOpen = false; $("now-full").classList.remove("open"); }
 function setNfTab(tab) {
   App.nfTab = tab;
   $("nfs-btn-play").classList.toggle("active", tab === "play");
@@ -2008,6 +2109,18 @@ pollState().then(() => {
   }
 });
 setInterval(pollState, 700);
+</script>
+<script>
+// 窗口大小/比例变化时：歌词当前行实时重新居中（无动画抖动）
+(function(){
+  var _rzTimer = null;
+  window.addEventListener('resize', function(){
+    if (_rzTimer) clearTimeout(_rzTimer);
+    _rzTimer = setTimeout(function(){
+      try { if (typeof updateLyricScroll === 'function') updateLyricScroll(0, true); } catch(e){}
+    }, 50);
+  });
+})();
 </script>
 </body>
 </html>

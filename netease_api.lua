@@ -355,6 +355,7 @@ local function get_state()
             st.length = tonumber(raw.length) or 0
             st.position = tonumber(raw.position) or 0
             st.volume = math.floor(((tonumber(raw.volume) or 256) / 256) * 100 + 0.5)
+            st.vol256 = tonumber(raw.volume) or 256
             st.rate = tonumber(raw.rate) or 1
             st.currentplid = tonumber(raw.currentplid) or -1
             st.random = raw.random == true
@@ -555,7 +556,7 @@ function M.handle(req)
                 -- 兜底：直接设置播放器音量变量（0.0~1.0 对应 0~256）
                 pcall(function() vlc.var.set(vlc.object.playlist(), "volume", val / 256.0) end)
             end
-            return { ok = true, volume = val, vol_pct = math.floor(val / 256 * 100 + 0.5) }
+            return { ok = true, volume = val, vol256 = val, vol_pct = math.floor(val / 256 * 1000 + 0.5) / 10 }
         end
         if c0 == "pl_seek" or c0 == "seek" then
             local target = tonumber(req.val) or 0

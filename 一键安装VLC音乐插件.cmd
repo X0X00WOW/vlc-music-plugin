@@ -217,6 +217,17 @@ function Install-FromDir([string]$pkgDir) {
 
     # 3) 部署专属播放屏与后端 API 模板
     Copy-Item -LiteralPath (Join-Path $pkgDir 'music_player.html') -Destination (Join-Path $musicDir 'index.html') -Force
+    # 部署插件专属播放屏宿主组件（MusicScreen，归属 VLC 主窗口、非浏览器外壳）
+    $clientSrc = Join-Path $pkgDir 'client'
+    if (Test-Path -LiteralPath (Join-Path $clientSrc 'MusicScreen.exe')) {
+        $clientDst = Join-Path $musicDir 'client'
+        if (-not (Test-Path -LiteralPath $clientDst)) { New-Item -ItemType Directory -Path $clientDst -Force | Out-Null }
+        foreach ($cf in @('MusicScreen.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','app.ico')) {
+            $cfp = Join-Path $clientSrc $cf
+            if (Test-Path -LiteralPath $cfp) { Copy-Item -LiteralPath $cfp -Destination (Join-Path $clientDst $cf) -Force }
+        }
+        Say "  [专属窗口] 插件播放屏宿主组件已安装（菜单打开，任务栏归属 VLC）" 10
+    }
     Write-ApiTemplate $musicDir
     $rootIdx = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>音乐聚合播放器</title></head><body style="background:#0d1668"><script>location.href="/music/";</script></body></html>'
     Write-Utf8NoBom (Join-Path $httpDir 'index.html') $rootIdx
