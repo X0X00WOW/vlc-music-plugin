@@ -563,7 +563,8 @@ function M.config_dir()
 end
 
 function M.lua_dir()
-    return M.config_dir() .. "\\lua"
+    local s = (package.config:sub(1, 1) == "/") and "/" or "\\"
+    return M.config_dir() .. s .. "lua"
 end
 
 function M.conf_path()
@@ -785,7 +786,8 @@ local function ne_search(keyword, limit)
             id = s.id,
             name = s.name or "",
             artist = table.concat(artists, "/"),
-            album = (s.album and s.album.name) or "",
+            album = (s.album and s.album.name) or (s.al and s.al.name) or "",
+            pic = (s.album and s.album.picUrl) or (s.al and s.al.picUrl) or "",
             duration = math.floor((tonumber(s.duration) or 0) / 1000),
             fee = tonumber(s.fee) or 0,
             source = "netease",
@@ -2150,6 +2152,304 @@ function M.test_custom_api(api, test_keyword)
         end
     end
     return table.concat(lines, "\n"), true
+end
+
+
+--------------------------------------------------------------------
+-- 聚合播放器扩展接口（推荐、歌单、分类榜单、LRC 解析、收藏夹）
+--------------------------------------------------------------------
+function M.https_url(u)
+    u = M.trim(u or "")
+    if u:sub(1, 7) == "http://" then return "https://" .. u:sub(8) end
+    return u
+end
+
+-- 解析 LRC 文本为按时间排序的行数组 {{t=秒, text=内容}, ...}
+function M.parse_lrc(text)
+    local out = {}
+    if type(text) ~= "string" or text == "" then return out end
+    for line in (text .. "\n"):gmatch("(.-)\r?\n") do
+        local tags = {}
+        local rest = line
+        while true do
+            local mm, ss, cc, after = rest:match("^%s*%[(%d+):(%d+)[:%.](%d+)%](.*)$")
+            if not mm then break end
+            local frac = cc
+            if #frac == 2 then frac = tonumber(frac) / 100
+            else frac = tonumber(frac) end
+            local t = tonumber(mm) * 60 + tonumber(ss) + (tonumber(frac) or 0)
+            tags[#tags + 1] = t
+            rest = after
+        end
+        local txt = M.trim(rest)
+        if #tags > 0 then
+            for _, t in ipairs(tags) do
+                out[#out + 1] = { t = math.floor(t * 100 + 0.5) / 100, text = txt }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.t < b.t end)
+    return out
+end
+
+-- 统一格式化歌曲为前端轻量结构（去掉 raw 大对象，避免响应过大）
+function M.song_brief(s)
+    if type(s) ~= "table" then return nil end
+    return {
+        id = s.id,
+        name = s.name or "",
+        clean_name = s.clean_name,
+        artist = s.artist or "",
+        album = s.album or "",
+        pic = M.https_url(s.pic or s.cover or ""),
+        duration = tonumber(s.duration) or 0,
+        dur_text = M.fmt_duration(s.duration),
+        fee = tonumber(s.fee) or 0,
+        is_vip = s.is_vip and true or false,
+        source = s.source or "netease",
+        source_label = s.source_label or "网易",
+        url = s.url or "",
+        extra_url = s.extra_url,
+        extra_api_id = s.extra_api_id,
+        custom_api_id = s.custom_api_id,
+        kw_point = s.kw_point and true or false,
+    }
+end
+
+local function ne_detail_url(id)
+    return "https://music.163.com/api/song/detail/?id=" .. M.encode_uri(tostring(id)) .. "&ids=%5B" .. M.encode_uri(tostring(id)) .. "%5D"
+end
+
+-- 给没有封面的网易歌曲批量补齐封面（最多补前 N 首，控制耗时）
+local function fill_ne_pics(list, max_fill)
+    max_fill = max_fill or 10
+    local filled = 0
+    for _, s in ipairs(list or {}) do
+        if (not s.pic or s.pic == "") and s.id and filled < max_fill then
+            local body = M.http_get(ne_detail_url(s.id), 1024 * 1024)
+            if body then
+                local ok, j = pcall(M.json_decode, body)
+                if ok and type(j) == "table" and type(j.songs) == "table" and j.songs[1] then
+                    local al = j.songs[1].album or j.songs[1].al
+                    if al and al.picUrl then s.pic = al.picUrl end
+                end
+            end
+            filled = filled + 1
+        end
+    end
+end
+
+function M.get_playlist_detail(id)
+    id = tostring(id or ""):match("(%d+)")
+    if not id then return nil, "无法从输入中识别歌单 ID" end
+    local body, err = M.http_get("https://music.163.com/api/playlist/detail?id=" .. id, 8 * 1024 * 1024)
+    if not body then return nil, err end
+    local ok, data = pcall(M.json_decode, body)
+    if not ok or type(data) ~= "table" then return nil, "歌单数据解析失败" end
+    local r = data.playlist or data.result
+    if type(r) ~= "table" then
+        return nil, (data.message or data.msg or "未找到该歌单，请检查歌单 ID")
+    end
+    local tracks = {}
+    for _, t in ipairs(r.tracks or {}) do
+        local artists = {}
+        for _, a in ipairs(t.artists or t.ar or {}) do
+            if type(a) == "table" and a.name then artists[#artists + 1] = a.name end
+        end
+        local al = t.album or t.al or {}
+        local fee = tonumber(t.fee) or 0
+        tracks[#tracks + 1] = {
+            id = t.id,
+            name = t.name or "未知歌曲",
+            artist = table.concat(artists, "/"),
+            album = al.name or "",
+            pic = M.https_url(al.picUrl or ""),
+            duration = math.floor((tonumber(t.duration) or 0) / 1000),
+            fee = fee,
+            is_vip = (fee == 1 or fee == 4),
+            source = "netease",
+            source_label = "网易",
+        }
+    end
+    local brief = {}
+    for i, s in ipairs(tracks) do brief[i] = M.song_brief(s) end
+    return {
+        id = id,
+        name = r.name or ("歌单 " .. id),
+        cover = M.https_url(r.coverImgUrl or r.cover or ""),
+        desc = M.clean_html_text(r.description or ""),
+        playCount = tonumber(r.playCount) or 0,
+        trackCount = tonumber(r.trackCount) or #brief,
+        creator = (type(r.creator) == "table" and r.creator.nickname) or "",
+        tracks = brief,
+    }
+end
+
+function M.get_recommend_new_songs(limit)
+    local body, err = M.http_get("https://music.163.com/api/personalized/newsong", 4 * 1024 * 1024)
+    if not body then return nil, err end
+    local ok, d = pcall(M.json_decode, body)
+    local out = {}
+    if ok and type(d) == "table" and type(d.result) == "table" then
+        for _, it in ipairs(d.result) do
+            local sg = it.song or {}
+            local artists = {}
+            for _, a in ipairs(sg.artists or sg.ar or {}) do
+                if type(a) == "table" and a.name then artists[#artists + 1] = a.name end
+            end
+            local fee = tonumber(sg.fee) or 0
+            out[#out + 1] = {
+                id = it.id or sg.id,
+                name = it.name or sg.name or "",
+                artist = table.concat(artists, "/"),
+                pic = M.https_url(it.picUrl or ""),
+                duration = math.floor((tonumber(sg.duration) or 0) / 1000),
+                fee = fee,
+                is_vip = (fee == 1 or fee == 4),
+                source = "netease",
+                source_label = "网易",
+            }
+        end
+    end
+    local brief = {}
+    for i = 1, math.min(limit or 12, #out) do brief[i] = M.song_brief(out[i]) end
+    return brief
+end
+
+function M.get_recommend_playlists(limit)
+    local body, err = M.http_get(string.format("https://music.163.com/api/personalized/playlist?limit=%d", limit or 10), 4 * 1024 * 1024)
+    if not body then return nil, err end
+    local ok, d = pcall(M.json_decode, body)
+    local out = {}
+    if ok and type(d) == "table" and type(d.result) == "table" then
+        for _, p in ipairs(d.result) do
+            out[#out + 1] = {
+                id = tostring(p.id),
+                name = p.name or "推荐歌单",
+                cover = M.https_url(p.picUrl or p.coverImgUrl or ""),
+                playCount = tonumber(p.playCount) or 0,
+                trackCount = tonumber(p.trackCount) or 0,
+                tag = p.copywriter or "",
+            }
+        end
+    end
+    return out
+end
+
+M.OFFICIAL_CHARTS = {
+    { id = "3778678", name = "热歌榜" },
+    { id = "19723756", name = "飙升榜" },
+    { id = "3779629", name = "新歌榜" },
+    { id = "2884035", name = "原创榜" },
+    { id = "991319590", name = "说唱榜" },
+    { id = "1279085138", name = "电音榜" },
+    { id = "180106", name = "UK排行榜周榜" },
+    { id = "60198", name = "美国Billboard周榜" },
+}
+
+function M.get_chart_cards(limit)
+    local out = {}
+    for i = 1, math.min(limit or 6, #M.OFFICIAL_CHARTS) do
+        local c = M.OFFICIAL_CHARTS[i]
+        local pl = M.get_playlist_detail(c.id)
+        if pl then
+            local top3 = {}
+            for k = 1, math.min(3, #pl.tracks) do top3[k] = pl.tracks[k].name end
+            out[#out + 1] = {
+                id = c.id, name = pl.name or c.name, cover = pl.cover,
+                playCount = pl.playCount, trackCount = pl.trackCount,
+                top = top3, tag = "排行榜",
+            }
+        end
+    end
+    return out
+end
+
+function M.get_playlists_by_cat(cat, offset, limit)
+    cat = (cat and cat ~= "" and cat ~= "全部") and cat or "全部"
+    local url = string.format("https://music.163.com/api/playlist/list?cat=%s&order=hot&offset=%d&limit=%d",
+        M.encode_uri(cat), tonumber(offset) or 0, tonumber(limit) or 24)
+    local body, err = M.http_get(url, 4 * 1024 * 1024)
+    if not body then return nil, err end
+    local ok, d = pcall(M.json_decode, body)
+    local out = {}
+    if ok and type(d) == "table" and type(d.playlists) == "table" then
+        for _, p in ipairs(d.playlists) do
+            out[#out + 1] = {
+                id = tostring(p.id), name = p.name or "", cover = M.https_url(p.coverImgUrl or ""),
+                playCount = tonumber(p.playCount) or 0, trackCount = tonumber(p.trackCount) or 0,
+                tag = cat,
+            }
+        end
+    end
+    return out
+end
+
+-- 收藏夹（独立于安装脚本，卸载时保留）
+function M.favs_path()
+    return M.lua_dir() .. "/netease_favs.json"
+end
+
+function M.load_favs()
+    local txt = M.read_file(M.favs_path())
+    if not txt or txt == "" then return {} end
+    local ok, t = pcall(M.json_decode, txt)
+    if ok and type(t) == "table" then return t end
+    return {}
+end
+
+function M.save_favs(list)
+    M.write_file(M.favs_path(), M.json_encode(list or {}))
+end
+
+function M.toggle_fav(song)
+    local list = M.load_favs()
+    local sid = tostring(song.id or "") .. "|" .. tostring(song.source or "") .. "|" .. tostring(song.name or "")
+    local found_idx = nil
+    for i, it in ipairs(list) do
+        local k = tostring(it.id or "") .. "|" .. tostring(it.source or "") .. "|" .. tostring(it.name or "")
+        if k == sid or (song.id and tostring(it.id) == tostring(song.id) and it.name == song.name) then
+            found_idx = i; break
+        end
+    end
+    if found_idx then
+        table.remove(list, found_idx)
+        M.save_favs(list)
+        return false, list
+    else
+        table.insert(list, 1, M.song_brief(song))
+        M.save_favs(list)
+        return true, list
+    end
+end
+
+
+-- 用一次批量接口给列表里缺封面的网易歌曲补齐封面（最多前 max_n 首）
+function M.fill_songs_pics_batch(list, max_n)
+    max_n = max_n or 20
+    local ids, map_idx = {}, {}
+    for i, s in ipairs(list or {}) do
+        if (not s.pic or s.pic == "") and s.id and (s.source == nil or s.source == "netease") and #ids < max_n then
+            ids[#ids + 1] = tostring(s.id)
+        end
+    end
+    if #ids == 0 then return list end
+    local url = "https://music.163.com/api/song/detail?ids=%5B" .. table.concat(ids, ",") .. "%5D"
+    local body = M.http_get(url, 8 * 1024 * 1024)
+    if not body then return list end
+    local ok, d = pcall(M.json_decode, body)
+    if not (ok and type(d) == "table" and type(d.songs) == "table") then return list end
+    local pic_by_id = {}
+    for _, sg in ipairs(d.songs) do
+        local al = sg.album or sg.al or {}
+        if sg.id and al.picUrl then pic_by_id[tostring(sg.id)] = al.picUrl end
+    end
+    for _, s in ipairs(list or {}) do
+        if (not s.pic or s.pic == "") and s.id and pic_by_id[tostring(s.id)] then
+            s.pic = pic_by_id[tostring(s.id)]
+        end
+    end
+    return list
 end
 
 return M
