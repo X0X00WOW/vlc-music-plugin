@@ -426,7 +426,7 @@ local function parse_lrc_entries(text)
             local times = {}
             local rest = line
             while true do
-                local mm, ss, frac, tail = rest:match("^%[(%d+):(%d+)([%:%d]*)%](.*)$") and rest:match("^%[(%d+):(%d+)([%.:%d]*)%](.*)$")
+                local mm, ss, frac, tail = rest:match("^%[(%d+):(%d+)([%.:%d]*)%](.*)$")
                 if not mm then break end
                 local t = tonumber(mm) * 60 + tonumber(ss)
                 if frac and frac ~= "" then
