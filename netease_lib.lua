@@ -270,7 +270,7 @@ encode_value = function(v)
     elseif tv == "number" then
         if v ~= v or v == math.huge or v == -math.huge then return "0" end
         if math.floor(v) == v and math.abs(v) < 1e15 then
-            return string.format("%d", math.floor(v))
+            return string.format("%.0f", math.floor(v))
         end
         return string.format("%.4f", v)
     elseif tv == "string" then return json_escape_str(v)
@@ -1022,6 +1022,17 @@ local function kw_score_entry(e, tokens)
         end
         if not user_want_tag then score = score - 25 end
     end
+    -- 纯器乐/钢琴曲/八音盒等非演唱版本：除非用户明确搜索这类词，否则沉底放在人声版本之后
+    local inst_kw = table.concat(tokens, " ")
+    local user_want_inst = false
+    for _, ik in ipairs({ "钢琴", "纯音乐", "轻音乐", "器乐", "八音盒", "吉他", "萨克斯", "bgm", "BGM" }) do
+        if inst_kw:find(ik, 1, true) then user_want_inst = true; break end
+    end
+    if not user_want_inst then
+        for _, bad_i in ipairs({ "钢琴", "纯音乐", "轻音乐", "八音盒", "萨克斯", "古筝", "琵琶" }) do
+            if low_sname:find(bad_i, 1, true) then score = score - 90; break end
+        end
+    end
     -- 超长串烧（多个 "+" 串歌名或超长时长且歌名带 "+"）适当靠后，单曲优先
     if (sname:find("+", 1, true) and dur > 420) or #sname > 38 then score = score - 45 end
     return score, name, sname, artist, dur
@@ -1031,12 +1042,8 @@ local function kw_search(keyword, limit)
     limit = limit or 20
     local tokens = split_tokens(keyword)
     if #tokens == 0 then return {} end
-    local first = tokens[1]
-    local raw_list, err = kw_once(first)
-    if not raw_list then return nil, err end
 
-    -- 若用户输入了多个词（如 歌名 歌手 或 歌手 歌名），检查第一个词搜出的结果里第二个词命中率；
-    -- 若命中太少，再补搜一次第二个词合并，避免“歌手 歌名”顺序导致结果跑偏。
+    -- 酷我 all 参数原生支持空格多关键词整串搜索，优先整串搜以精准命中「歌手 歌名」
     local merged = {}
     local seen = {}
     local function add_raw(list)
@@ -1051,22 +1058,18 @@ local function kw_search(keyword, limit)
             end
         end
     end
-    add_raw(raw_list)
+    local raw_all, err_all = kw_once(keyword)
+    if raw_all then add_raw(raw_all) end
 
-    if #tokens >= 2 then
-        local second = tokens[2]
-        local ns2 = M.norm(second)
-        local hits = 0
-        for _, e in ipairs(merged) do
-            local nm = M.norm(clean_kw_text(e.NAME or "")) .. "|" .. M.norm(clean_kw_text(e.SONGNAME or ""))
-            local ar = M.norm(clean_kw_text(e.ARTIST or ""))
-            if ns2 ~= "" and (nm:find(ns2, 1, true) or ar:find(ns2, 1, true)) then hits = hits + 1 end
-        end
-        if hits < 3 then
-            local raw2 = kw_once(second)
-            if raw2 then add_raw(raw2) end
+    -- 若整串结果较少或不足 limit，再按拆词补搜合并，避免结果过少
+    if #merged < math.min(limit, 10) then
+        for _, tok in ipairs(tokens) do
+            if #merged >= limit * 2 then break end
+            local raw_t = kw_once(tok)
+            if raw_t then add_raw(raw_t) end
         end
     end
+    if #merged == 0 and err_all then return nil, err_all end
 
     local scored = {}
     for i, e in ipairs(merged) do
@@ -1105,11 +1108,11 @@ end
 
 local kw_url_cache = {} -- [rid] = { url=..., t=os.time() }
 
-local function kw_resolve(song)
+local function kw_resolve(song, skip_check)
     local rid = tostring(song.id or ""):gsub("^MUSIC_", "")
     if rid == "" then return nil, "缺少酷我歌曲 ID" end
     local cached = kw_url_cache[rid]
-    if cached and (os.time() - cached.t) < 1800 then
+    if cached and (os.time() - cached.t) < 1800 and (skip_check or cached.checked) then
         return cached.url
     end
     local body, err = M.http_get(string.format(KW_PLAY, M.encode_uri(rid)), 65536)
@@ -1123,9 +1126,10 @@ local function kw_resolve(song)
     if u:sub(1, 4) ~= "http" then
         return nil, "酷我未提供该曲目的免费播放地址"
     end
-    -- 校验流文件大小，过滤只返回十几秒试听片段的版权受限曲目
+    -- 校验流文件大小，过滤只返回十几秒试听片段的版权受限曲目（首曲严格校验，后台预入队跳过以秒级入队）
     local expect_dur = tonumber(song.duration) or 0
-    if expect_dur >= 60 then
+    local checked = false
+    if expect_dur >= 60 and not skip_check then
         local ok_s, st = pcall(vlc.stream, u)
         if ok_s and st then
             local ok_g, sz = pcall(function() return st:getsize() end)
@@ -1135,8 +1139,9 @@ local function kw_resolve(song)
                 return nil, string.format("酷我版权限制：该曲目仅提供约 %d 秒试听片段，已拦截以免播放半截歌曲", approx_sec)
             end
         end
+        checked = true
     end
-    kw_url_cache[rid] = { url = u, t = os.time() }
+    kw_url_cache[rid] = { url = u, t = os.time(), checked = checked or (cached and cached.checked) or false }
     return u
 end
 
@@ -1186,12 +1191,50 @@ local function qq_search(keyword, limit)
             name = M.clean_html_text(s.songname or s.name),
             artist = table.concat(singers, "/"),
             album = M.clean_html_text(s.albumname or ""),
+            albummid = s.albummid or "",
+            pic = (s.albummid and s.albummid ~= "") and ("https://y.gtimg.cn/music/photo_new/T002R300x300M000" .. tostring(s.albummid) .. ".jpg") or "",
             duration = tonumber(s.interval) or 0,
             source = "qq",
-            source_label = "QQ",
-            source_name = "QQ音乐",
+            source_label = "QQ曲库",
+            source_name = "QQ音乐曲库",
             is_vip = (pay.payplay == 1 or pay.payinfo == 1),
+            bridge = true,
         }
+    end
+    return out
+end
+
+-- 酷狗音乐公开搜索（曲库补充源：搜到的曲目播放时自动去酷我/网易匹配免费流）
+local function kg_search(keyword, limit)
+    local url = string.format("https://songsearch.kugou.com/song_search_v2?keyword=%s&page=1&pagesize=%d&userid=-1&clientver=&platform=WebFilter&tag=em&filter=2&iscorrection=1&privilege_filter=0",
+        M.encode_uri(keyword), tonumber(limit) or 20)
+    local body, err = M.http_get(url, 4 * 1024 * 1024)
+    if not body then return nil, err end
+    local ok, j = pcall(M.json_decode, body)
+    if not ok or type(j) ~= "table" or tonumber(j.status) ~= 1 or type(j.data) ~= "table" then
+        return nil, "酷狗搜索返回异常"
+    end
+    local out = {}
+    for _, s in ipairs(j.data.lists or {}) do
+        local hash = tostring(s.FileHash or s.Hash or "")
+        local nm = M.clean_html_text(s.SongName or "")
+        if hash ~= "" and nm ~= "" then
+            out[#out + 1] = {
+                id = hash:lower(),
+                hash = hash:lower(),
+                name = nm,
+                clean_name = nm,
+                artist = M.clean_html_text(s.SingerName or ""),
+                album = M.clean_html_text(s.AlbumName or ""),
+                pic = s.Image and s.Image ~= "" and M.https_url(s.Image:gsub("{size}", "400")) or "",
+                duration = tonumber(s.Duration) or 0,
+                source = "kugou",
+                source_label = "酷狗",
+                source_name = "酷狗音乐曲库",
+                is_vip = (tonumber(s.Privilege) or 0) ~= 0,
+                bridge = true,
+            }
+        end
     end
     return out
 end
@@ -1627,9 +1670,11 @@ end
 
 function M.list_search_scopes(conf)
     local scopes = {
-        { key = "all", label = "全部已启用来源（合并搜索）" },
+        { key = "all", label = "全部曲库合并搜索" },
         { key = "netease", label = "仅网易云音乐" },
         { key = "kuwo", label = "仅酷我音乐" },
+        { key = "qq", label = "QQ音乐曲库" },
+        { key = "kugou", label = "酷狗音乐曲库" },
         { key = "local", label = "仅本地音乐与我的补充" },
     }
     for _, api in ipairs(M.get_enabled_custom_apis(conf)) do
@@ -1679,6 +1724,18 @@ function M.search_multi(keyword, scope, conf)
         if list then append(list) else errors[#errors + 1] = "酷我：" .. tostring(err or "失败") end
     end
 
+    -- 扩展曲库音源：QQ 音乐曲库与酷狗音乐曲库（聚合补充曲名/封面/时长，播放时自动跨源匹配免费音源）
+    local want_qq = (scope == "all" or scope == "qq")
+    local want_kg = (scope == "all" or scope == "kugou")
+    if want_qq then
+        local ok_q, list, err = pcall(qq_search, keyword, per_src)
+        if ok_q and list then append(list) elseif scope == "qq" then errors[#errors + 1] = "QQ音乐曲库：" .. tostring(err or "失败") end
+    end
+    if want_kg then
+        local ok_k, list, err = pcall(kg_search, keyword, per_src)
+        if ok_k and list then append(list) elseif scope == "kugou" then errors[#errors + 1] = "酷狗曲库：" .. tostring(err or "失败") end
+    end
+
     local apis_to_run = {}
     if scope:sub(1, 4) == "api:" then
         local a = M.find_custom_api_by_id(conf, scope)
@@ -1699,7 +1756,7 @@ end
 --------------------------------------------------------------------
 -- 统一获取播放地址（点播前调用，做权限与完整性检查）
 --------------------------------------------------------------------
-function M.get_play_url(song, conf)
+function M.get_play_url(song, conf, skip_check)
     conf = conf or M.load_conf()
     local src = song.source or ""
 
@@ -1709,7 +1766,10 @@ function M.get_play_url(song, conf)
         end
         return string.format(OUTER_URL, tostring(song.id))
     elseif src == "kuwo" then
-        return kw_resolve(song)
+        return kw_resolve(song, skip_check)
+    elseif src == "qq" or src == "kugou" then
+        -- 曲库桥接条目（QQ/酷狗搜索补充）：交由 find_alternative 去酷我/网易匹配同名免费流
+        return nil, "曲库推荐曲目，自动匹配免费音源播放"
     elseif src == "local" then
         return song.url or M.path_to_file_uri(song.file_path), nil
     elseif src == "extra" then
@@ -1975,9 +2035,29 @@ function M.get_lyric_multi(info, conf)
     local uri = info.uri or ""
     local dur_sec = tonumber(info.duration_sec) or 0
 
-    -- 0) 精确匹配插件刚点播的来源 ID（跳过搜索猜歌环节，歌词最准）
+    -- -1) 最高优先级：当前队列项自身的来源与真实歌曲 ID（由 api 从播放队列与 URL 元数据查出，切歌/连播永不错配）
+    local info_sid = info.sid
+    local info_src = info.source or ""
+    if info_sid and tostring(info_sid) ~= "" then
+        if info_src == "netease" then
+            local lrc = ne_lyric_by_id(info_sid)
+            if lrc and #M.trim(lrc) > 0 then
+                return lrc, "网易云音乐（精准匹配当前播放曲目）", "netease"
+            end
+        elseif info_src == "kuwo" then
+            local lrc = kw_lyric_by_id(info_sid)
+            if lrc and #M.trim(lrc) > 0 then
+                return lrc, "酷我音乐（精准匹配当前播放曲目）", "kuwo"
+            end
+        end
+    end
+
+    -- 0) 精确匹配插件刚点播的来源 ID（跳过搜索猜歌环节，需同时核对歌名与歌手防止同名歌串歌词）
     local np = M.load_now_playing()
-    if np and ((np.uri ~= "" and uri ~= "" and np.uri == uri)
+    local np_artist = M.norm(np and np.artist or "")
+    local cur_artist = M.norm(artist)
+    local artist_ok = (np_artist == "" or cur_artist == "" or np_artist == cur_artist or np_artist:find(cur_artist, 1, true) or cur_artist:find(np_artist, 1, true))
+    if np and artist_ok and ((np.uri ~= "" and uri ~= "" and np.uri == uri)
         or (np.title and M.norm(np.title) ~= "" and M.norm(np.title) == M.norm(title))) then
         local ntitle = M.trim(np.title or "")
         if ntitle ~= "" and M.norm(ntitle) ~= M.norm(title) then
@@ -2164,6 +2244,121 @@ function M.https_url(u)
     return u
 end
 
+-- 二进制安全下载图片（stream:read 按字节块读取，保留 \n 不损坏 JPEG/PNG 数据）
+function M.http_get_binary(url, max_bytes)
+    if type(url) ~= "string" or url == "" then return nil end
+    max_bytes = max_bytes or (2 * 1024 * 1024)
+    local ok, st = pcall(vlc.stream, url)
+    if not ok or not st then return nil end
+    local chunks, total = {}, 0
+    while total < max_bytes do
+        local okr, data = pcall(function() return st:read(65536) end)
+        if okr and type(data) == "string" and #data > 0 then
+            chunks[#chunks + 1] = data
+            total = total + #data
+        else
+            break
+        end
+    end
+    if total < 600 then return nil end
+    local bin = table.concat(chunks)
+    local b1, b2, b3 = bin:byte(1, 3)
+    if (b1 == 0xFF and b2 == 0xD8 and b3 == 0xFF) or (b1 == 0x89 and b2 == 0x50) then
+        return bin
+    end
+    return nil
+end
+
+-- 给缺封面的歌曲跨源补齐公开封面 URL（QQ 音乐公开图床优先，网易搜索兜底；不绕过版权，只取封面图）
+function M.resolve_song_pic(song, fast_only)
+    if type(song) ~= "table" then return nil end
+    if song.pic and song.pic ~= "" then return M.https_url(song.pic) end
+    local title = M.trim(song.name or song.title or "")
+    local artist = M.trim(song.artist or "")
+    if title == "" then return nil end
+    local kw = (artist ~= "" and artist ~= "未知歌手") and (title .. " " .. artist) or title
+    local target_n = M.norm(title)
+
+    -- 1) QQ 公开搜索（自带高清 albummid 图床封面）
+    local ok_q, qlist = pcall(qq_search, kw, 4)
+    if (not ok_q or type(qlist) ~= "table" or #qlist == 0) then
+        ok_q, qlist = pcall(qq_search, title, 4)
+    end
+    if ok_q and type(qlist) == "table" then
+        local best, best_sc = nil, -1
+        for _, q in ipairs(qlist) do
+            if q.pic and q.pic ~= "" then
+                local sc = 0
+                local qn, qa = M.norm(q.name or ""), M.norm(q.artist or "")
+                if qn == target_n then sc = sc + 50 elseif qn:find(target_n, 1, true) or target_n:find(qn, 1, true) then sc = sc + 25 end
+                if artist ~= "" and qa:find(M.norm(artist), 1, true) then sc = sc + 30 end
+                if sc > best_sc then best_sc, best = sc, q end
+            end
+        end
+        if best then
+            song.pic = best.pic
+            return best.pic
+        end
+    end
+    if fast_only then return nil end
+
+    -- 2) 网易公开搜索兜底封面
+    local ok_n, nlist = pcall(ne_search, kw, 5)
+    if not ok_n or type(nlist) ~= "table" or #nlist == 0 then
+        ok_n, nlist = pcall(ne_search, title, 5)
+    end
+    if ok_n and type(nlist) == "table" then
+        for _, n in ipairs(nlist) do
+            if n.pic and n.pic ~= "" then
+                local nn = M.norm(n.name or "")
+                if nn == target_n or nn:find(target_n, 1, true) or target_n:find(nn, 1, true) then
+                    song.pic = M.https_url(n.pic)
+                    return song.pic
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- 把歌曲封面下载/复用为本地 JPG 文件，返回 file:/// URI 供 VLC 原生播放列表图标与主窗口封面显示
+function M.local_cover_uri_for_song(song, allow_search_fill)
+    local pic = nil
+    if type(song) == "table" and song.pic and song.pic ~= "" then
+        pic = M.https_url(song.pic)
+    elseif allow_search_fill then
+        pic = M.resolve_song_pic(song)
+    end
+    if not pic or pic == "" then return nil end
+
+    local h = 5381
+    for i = 1, #pic do h = (h * 33 + pic:byte(i)) % 2147483647 end
+    local sep_c = package.config:sub(1, 1)
+    local path = M.lua_dir() .. sep_c .. "nm_cover_" .. tostring(h) .. ".jpg"
+
+    local function is_img_file(p)
+        local f = open_file(p, "rb")
+        if not f then return false end
+        local head = f:read(3) or ""
+        f:close()
+        local b1, b2, b3 = head:byte(1, 3)
+        return (b1 == 0xFF and b2 == 0xD8 and b3 == 0xFF) or (b1 == 0x89 and b2 == 0x50)
+    end
+
+    if is_img_file(path) then
+        return M.path_to_file_uri(path)
+    end
+
+    local dl_url = pic
+    if pic:find("126%.net") and not pic:find("?") then dl_url = pic .. "?param=300y300" end
+    local bin = M.http_get_binary(dl_url, 2 * 1024 * 1024)
+    if not bin then bin = M.http_get_binary(pic, 2 * 1024 * 1024) end
+    if bin and M.write_file(path, bin) and is_img_file(path) then
+        return M.path_to_file_uri(path)
+    end
+    return nil
+end
+
 -- 解析 LRC 文本为按时间排序的行数组 {{t=秒, text=内容}, ...}
 function M.parse_lrc(text)
     local out = {}
@@ -2208,6 +2403,7 @@ function M.song_brief(s)
         is_vip = s.is_vip and true or false,
         source = s.source or "netease",
         source_label = s.source_label or "网易",
+        bridge = s.bridge and true or false,
         url = s.url or "",
         extra_url = s.extra_url,
         extra_api_id = s.extra_api_id,
@@ -2365,23 +2561,60 @@ function M.get_chart_cards(limit)
     return out
 end
 
-function M.get_playlists_by_cat(cat, offset, limit)
-    cat = (cat and cat ~= "" and cat ~= "全部") and cat or "全部"
-    local url = string.format("https://music.163.com/api/playlist/list?cat=%s&order=hot&offset=%d&limit=%d",
-        M.encode_uri(cat), tonumber(offset) or 0, tonumber(limit) or 24)
+function M.search_playlists_kw(kw, limit, offset)
+    limit = limit or 24
+    local url = string.format("https://music.163.com/api/search/get/web?csrf_token=&s=%s&type=1000&offset=%d&total=true&limit=%d",
+        M.encode_uri(kw or ""), tonumber(offset) or 0, limit)
     local body, err = M.http_get(url, 4 * 1024 * 1024)
     if not body then return nil, err end
     local ok, d = pcall(M.json_decode, body)
     local out = {}
-    if ok and type(d) == "table" and type(d.playlists) == "table" then
-        for _, p in ipairs(d.playlists) do
+    if ok and type(d) == "table" and type(d.result) == "table" and type(d.result.playlists) == "table" then
+        for _, p in ipairs(d.result.playlists) do
             out[#out + 1] = {
                 id = tostring(p.id), name = p.name or "", cover = M.https_url(p.coverImgUrl or ""),
                 playCount = tonumber(p.playCount) or 0, trackCount = tonumber(p.trackCount) or 0,
-                tag = cat,
+                tag = (p.tags and p.tags[1]) or kw or "精选歌单",
             }
         end
+        -- 按播放量从高到低排序，热门优质歌单排在最前
+        table.sort(out, function(a, b) return (a.playCount or 0) > (b.playCount or 0) end)
     end
+    return out
+end
+
+function M.get_playlists_by_cat(cat, offset, limit, kw, prefer_kw)
+    -- 场景/心情等口语化分类直接走歌单关键词搜索（避免非官方 cat 返回个人兜底歌单）
+    if prefer_kw then
+        local s_out = M.search_playlists_kw(kw or cat, (tonumber(limit) or 24) * 2, 0) or {}
+        local start_idx = (tonumber(offset) or 0) + 1
+        local out = {}
+        for i = start_idx, #s_out do out[#out + 1] = s_out[i] end
+        if #out > 0 then return out end
+    end
+    cat = (cat and cat ~= "" and cat ~= "全部") and cat or "全部"
+    local url = string.format("https://music.163.com/api/playlist/list?cat=%s&order=hot&offset=%d&limit=%d",
+        M.encode_uri(cat), tonumber(offset) or 0, tonumber(limit) or 24)
+    local body, err = M.http_get(url, 4 * 1024 * 1024)
+    local out = {}
+    if body then
+        local ok, d = pcall(M.json_decode, body)
+        if ok and type(d) == "table" and type(d.playlists) == "table" then
+            for _, p in ipairs(d.playlists) do
+                out[#out + 1] = {
+                    id = tostring(p.id), name = p.name or "", cover = M.https_url(p.coverImgUrl or ""),
+                    playCount = tonumber(p.playCount) or 0, trackCount = tonumber(p.trackCount) or 0,
+                    tag = cat,
+                }
+            end
+        end
+    end
+    -- 非官方分类 tag 无结果时，用歌单关键词搜索兜底，保证口语化分类也能出歌单
+    if #out == 0 and cat ~= "全部" then
+        local s_out = M.search_playlists_kw(kw or cat, limit or 24, offset) or {}
+        if #s_out > 0 then return s_out end
+    end
+    if #out == 0 and not body and err then return nil, err end
     return out
 end
 
