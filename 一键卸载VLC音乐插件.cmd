@@ -1,85 +1,161 @@
 @echo off
-chcp 65001 >nul
-setlocal enabledelayedexpansion
-title 卸载 VLC 音乐插件
-
-set "EXTDIR=%APPDATA%\vlc\lua\extensions"
-set "INTFDIR=%APPDATA%\vlc\lua\intf"
-set "MODDIR=%APPDATA%\vlc\lua\modules"
-set "COUNT=0"
-
-echo.
-echo ==========================================
-echo   VLC 音乐插件 · 一键卸载
-echo ==========================================
-echo.
-
-for %%F in (netease_search.lua netease_lyrics.lua netease_playlist.lua netease_sources.lua netease_uninstall.lua) do (
-    if exist "%EXTDIR%\%%F" (
-        del /f /q "%EXTDIR%\%%F"
-        if exist "%EXTDIR%\%%F" (
-            echo [失败] 无法删除 %%F（可能正在被占用，请先关闭 VLC 再试）
-        ) else (
-            echo [已删除] %%F
-            set /a COUNT+=1
-        )
-    )
-)
-
-if exist "%INTFDIR%\netease_ticker.lua" (
-    del /f /q "%INTFDIR%\netease_ticker.lua"
-    if exist "%INTFDIR%\netease_ticker.lua" (
-        echo [失败] 无法删除 netease_ticker.lua（请先关闭 VLC 再试）
-    ) else (
-        echo [已删除] netease_ticker.lua
-        set /a COUNT+=1
-    )
-)
-
-if exist "%MODDIR%\netease_lib.lua" (
-    del /f /q "%MODDIR%\netease_lib.lua"
-    if exist "%MODDIR%\netease_lib.lua" (
-        echo [失败] 无法删除 netease_lib.lua（请先关闭 VLC 再试）
-    ) else (
-        echo [已删除] netease_lib.lua（共享核心模块）
-        set /a COUNT+=1
-    )
-)
-if exist "%APPDATA%\vlc\lua\netease_now_playing.json" (
-    del /f /q "%APPDATA%\vlc\lua\netease_now_playing.json"
-    if not exist "%APPDATA%\vlc\lua\netease_now_playing.json" (
-        echo [已清理] 播放记录缓存 netease_now_playing.json
-        set /a COUNT+=1
-    )
-)
-
-if exist "%TEMP%\netease_lyrics.heartbeat" (
-
-    del /f /q "%TEMP%\netease_lyrics.heartbeat"
-    if not exist "%TEMP%\netease_lyrics.heartbeat" (
-        echo [已清理] 歌词心跳文件
-        set /a COUNT+=1
-    )
-)
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $rc=Join-Path $env:APPDATA 'vlc\vlcrc'; if(Test-Path -LiteralPath $rc){ $lines=[System.Collections.Generic.List[string]]::new(); foreach($l in [System.IO.File]::ReadAllLines($rc,[System.Text.Encoding]::UTF8)){ $lines.Add($l) }; $changed=$false; for($i=0;$i -lt $lines.Count;$i++){ $l=$lines[$i]; if($l -match '^\s*extraintf\s*='){ $v=($l -split '=',2)[1]; $keep=@(); foreach($tok in ($v -split ',')){ $t=$tok.Trim(); if($t -ne '' -and $t -ne 'luaintf'){ $keep += $t } }; if($keep.Count -gt 0){ $newline='extraintf=' + ($keep -join ',') } else { $newline='#extraintf=' }; if($newline -ne $l){ $lines[$i]=$newline; $changed=$true } } elseif($l -match '^\s*lua-intf\s*=\s*netease_ticker\s*$'){ $lines[$i]='#lua-intf=dummy'; $changed=$true } }; if($changed){ $nl=[string][char]13+[string][char]10; [System.IO.File]::WriteAllText($rc,(($lines -join $nl) + $nl),(New-Object System.Text.UTF8Encoding($false))); Write-Output '[已清理] vlcrc 定时器配置' } }"
-if errorlevel 1 echo [警告] vlcrc 配置未能自动清理，请手动检查 %APPDATA%\vlc\vlcrc 中的 extraintf 和 lua-intf
-
-rmdir "%EXTDIR%" 2>nul
-if not exist "%EXTDIR%" echo [已清理] 空的 extensions 目录
-rmdir "%INTFDIR%" 2>nul
-rmdir "%MODDIR%" 2>nul
-if not exist "%MODDIR%" echo [已清理] 空的 modules 目录
-if not exist "%INTFDIR%" echo [已清理] 空的 intf 目录
-
-echo.
-if %COUNT% GTR 0 (
-    echo 卸载完成，共清理 %COUNT% 个插件相关文件。
-) else (
-    echo 没有发现已安装的 VLC 音乐插件文件。
-)
-if exist "%APPDATA%\vlc\lua\netease_sources.json" ( echo 你的自定义来源配置已保留在 %APPDATA%\vlc\lua\netease_sources.json（如需彻底删除请手动删掉该文件） )
-echo 请重新打开 VLC 使更改生效。
-echo.
-pause
-endlocal
+set "PKG_SELF=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand JABzAD0AWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAZQBuAHYAOgBQAEsARwBfAFMARQBMAEYALABbAFQAZQB4AHQALgBFAG4AYwBvAGQAaQBuAGcAXQA6ADoAQQBTAEMASQBJACkAOwAkAGsAPQAiAFIARQBNAF8AUABTAEIANgA0AF8AQgBFAEcASQBOACIAOwAkAGIAPQAkAHMALgBTAHUAYgBzAHQAcgBpAG4AZwAoACQAcwAuAEkAbgBkAGUAeABPAGYAKAAkAGsAKQArACQAawAuAEwAZQBuAGcAdABoACkAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAFwAcwAiACwAIgAiADsAJABjAG8AZABlAD0AWwBUAGUAeAB0AC4ARQBuAGMAbwBkAGkAbgBnAF0AOgA6AFUAVABGADgALgBHAGUAdABTAHQAcgBpAG4AZwAoAFsAQwBvAG4AdgBlAHIAdABdADoAOgBGAHIAbwBtAEIAYQBzAGUANgA0AFMAdAByAGkAbgBnACgAJABiACkAKQA7ACQAUAByAG8AZwByAGUAcwBzAFAAcgBlAGYAZQByAGUAbgBjAGUAPQAiAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAIgA7AEkAbgB2AG8AawBlAC0ARQB4AHAAcgBlAHMAcwBpAG8AbgAgACQAYwBvAGQAZQA=
+exit /b %ERRORLEVEL%
+REM_PSB64_BEGIN
+JEVycm9yQWN0aW9uUHJlZmVyZW5jZSA9ICdTdG9wJwokUHJvZ3Jlc3NQcmVmZXJlbmNlID0gJ1Np
+bGVudGx5Q29udGludWUnCnRyeSB7CiAgICAkc2lnID0gJ1tEbGxJbXBvcnQoImtlcm5lbDMyLmRs
+bCIpXSBwdWJsaWMgc3RhdGljIGV4dGVybiBib29sIFNldENvbnNvbGVPdXRwdXRDUCh1aW50IGMp
+OyBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiKV0gcHVibGljIHN0YXRpYyBleHRlcm4gYm9vbCBT
+ZXRDb25zb2xlQ1AodWludCBjKTsnCiAgICAkdCA9IEFkZC1UeXBlIC1NZW1iZXJEZWZpbml0aW9u
+ICRzaWcgLU5hbWUgJ0NQT25lQ2xpY2snIC1OYW1lc3BhY2UgV2luMzIgLVBhc3NUaHJ1CiAgICAk
+dDo6U2V0Q29uc29sZU91dHB1dENQKDY1MDAxKSB8IE91dC1OdWxsCiAgICAkdDo6U2V0Q29uc29s
+ZUNQKDY1MDAxKSB8IE91dC1OdWxsCiAgICBbQ29uc29sZV06Ok91dHB1dEVuY29kaW5nID0gW1N5
+c3RlbS5UZXh0LkVuY29kaW5nXTo6VVRGOAp9IGNhdGNoIHt9CmZ1bmN0aW9uIFNheShbc3RyaW5n
+XSRUZXh0LCBbaW50XSRDb2xvciA9IC0xKSB7CiAgICBpZiAoJENvbG9yIC1nZSAwKSB7CiAgICAg
+ICAgJG9sZCA9IFtDb25zb2xlXTo6Rm9yZWdyb3VuZENvbG9yCiAgICAgICAgdHJ5IHsgW0NvbnNv
+bGVdOjpGb3JlZ3JvdW5kQ29sb3IgPSBbQ29uc29sZUNvbG9yXSRDb2xvciB9IGNhdGNoIHt9CiAg
+ICAgICAgW0NvbnNvbGVdOjpXcml0ZUxpbmUoJFRleHQpCiAgICAgICAgdHJ5IHsgW0NvbnNvbGVd
+OjpGb3JlZ3JvdW5kQ29sb3IgPSAkb2xkIH0gY2F0Y2gge30KICAgIH0gZWxzZSB7CiAgICAgICAg
+W0NvbnNvbGVdOjpXcml0ZUxpbmUoJFRleHQpCiAgICB9Cn0KZnVuY3Rpb24gV2FpdC1FbnRlciB7
+CiAgICBTYXkgIiIgMTEKICAgIFNheSAi5oyJ5Zue6L2m6ZSu5YWz6Zet5pys56qX5Y+jLi4uIiAx
+MQogICAgdHJ5IHsgW3ZvaWRdW0NvbnNvbGVdOjpJbi5SZWFkTGluZSgpIH0gY2F0Y2gge30KfQpm
+dW5jdGlvbiBDaGVjay1WbGNSdW5uaW5nIHsKICAgICR2cCA9IEdldC1Qcm9jZXNzIC1OYW1lIHZs
+YyAtRXJyb3JBY3Rpb24gU2lsZW50bHlDb250aW51ZQogICAgaWYgKCR2cCkgewogICAgICAgIFNh
+eSAiW+aPkOekul0g5qOA5rWL5YiwIFZMQyDmraPlnKjov5DooYzjgILkuLrpgb/lhY3mlofku7bo
+oqvljaDnlKjvvIzlu7rorq7lhYjlhbPpl60gVkxD77yI5ZCr5Y+z5LiL6KeS5omY55uY5Zu+5qCH
+77yJ44CCIiAxNAogICAgICAgIFNheSAiICAgICAgIOWmguaenOS9oOW3suWFs+mXre+8jOaIluW4
+jOacm+e7p+e7reWwneivle+8jOivt+aMieWbnui9pue7p+e7rS4uLiIgMTQKICAgICAgICB0cnkg
+eyBbdm9pZF1bQ29uc29sZV06OkluLlJlYWRMaW5lKCkgfSBjYXRjaCB7fQogICAgfQp9CmZ1bmN0
+aW9uIEdldC1TaGEyNTZUZXh0KFtzdHJpbmddJFBhdGgpIHsKICAgICRieXRlcyA9IFtTeXN0ZW0u
+SU8uRmlsZV06OlJlYWRBbGxCeXRlcygkUGF0aCkKICAgICRzaGEgPSBbU3lzdGVtLlNlY3VyaXR5
+LkNyeXB0b2dyYXBoeS5TSEEyNTZdOjpDcmVhdGUoKQogICAgdHJ5IHsgcmV0dXJuIChbU3lzdGVt
+LkJpdENvbnZlcnRlcl06OlRvU3RyaW5nKCRzaGEuQ29tcHV0ZUhhc2goJGJ5dGVzKSkpIH0gZmlu
+YWxseSB7ICRzaGEuRGlzcG9zZSgpIH0KfQpmdW5jdGlvbiBXcml0ZS1VdGY4Tm9Cb20oW3N0cmlu
+Z10kUGF0aCwgW3N0cmluZ10kVGV4dCkgewogICAgW1N5c3RlbS5JTy5GaWxlXTo6V3JpdGVBbGxU
+ZXh0KCRQYXRoLCAkVGV4dCwgKE5ldy1PYmplY3QgU3lzdGVtLlRleHQuVVRGOEVuY29kaW5nKCRm
+YWxzZSkpKQp9CmZ1bmN0aW9uIEFwcGx5LUluc3RhbGxWbGNyYyB7CiAgICAkcmMgPSBKb2luLVBh
+dGggJGVudjpBUFBEQVRBICd2bGNcdmxjcmMnCiAgICAkcmNEaXIgPSBTcGxpdC1QYXRoICRyYyAt
+UGFyZW50CiAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkcmNEaXIpKSB7ICRu
+dWxsID0gTmV3LUl0ZW0gLUl0ZW1UeXBlIERpcmVjdG9yeSAtRm9yY2UgLVBhdGggJHJjRGlyIH0K
+ICAgIGlmICgtbm90IChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRyYykpIHsgV3JpdGUtVXRmOE5v
+Qm9tICRyYyAiIiB9CiAgICAkYmFrID0gJHJjICsgJy5iYWstYmVmb3JlLW5ldGVhc2Utc2V0dXAn
+CiAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkYmFrKSkgeyBDb3B5LUl0ZW0g
+LUxpdGVyYWxQYXRoICRyYyAtRGVzdGluYXRpb24gJGJhayAtRm9yY2UgfQogICAgJGxpbmVzID0g
+W1N5c3RlbS5Db2xsZWN0aW9ucy5HZW5lcmljLkxpc3Rbc3RyaW5nXV06Om5ldygpCiAgICBmb3Jl
+YWNoICgkbCBpbiBbU3lzdGVtLklPLkZpbGVdOjpSZWFkQWxsTGluZXMoJHJjLCBbU3lzdGVtLlRl
+eHQuRW5jb2RpbmddOjpVVEY4KSkgeyAkbGluZXMuQWRkKCRsKSB9CiAgICAkaGFzRXh0cmEgPSAk
+ZmFsc2U7ICRoYXNJbnRmID0gJGZhbHNlCiAgICBmb3IgKCRpID0gMDsgJGkgLWx0ICRsaW5lcy5D
+b3VudDsgJGkrKykgewogICAgICAgICRsID0gJGxpbmVzWyRpXQogICAgICAgIGlmICgkbCAtbWF0
+Y2ggJ15ccypleHRyYWludGZccyo9JykgewogICAgICAgICAgICAkdiA9ICgkbCAtc3BsaXQgJz0n
+LCAyKVsxXQogICAgICAgICAgICAkdG9rZW5zID0gQCgpCiAgICAgICAgICAgIGZvcmVhY2ggKCR0
+b2sgaW4gKCR2IC1zcGxpdCAnLCcpKSB7ICR0MiA9ICR0b2suVHJpbSgpOyBpZiAoJHQyIC1uZSAn
+JyAtYW5kICR0MiAtbmUgJ2x1YWludGYnKSB7ICR0b2tlbnMgKz0gJHQyIH0gfQogICAgICAgICAg
+ICAkdG9rZW5zICs9ICdsdWFpbnRmJwogICAgICAgICAgICAkbGluZXNbJGldID0gJ2V4dHJhaW50
+Zj0nICsgKCR0b2tlbnMgLWpvaW4gJywnKQogICAgICAgICAgICAkaGFzRXh0cmEgPSAkdHJ1ZQog
+ICAgICAgIH0gZWxzZWlmICgkbCAtbWF0Y2ggJ15ccypsdWEtaW50ZlxzKj0nKSB7CiAgICAgICAg
+ICAgICRsaW5lc1skaV0gPSAnbHVhLWludGY9bmV0ZWFzZV90aWNrZXInCiAgICAgICAgICAgICRo
+YXNJbnRmID0gJHRydWUKICAgICAgICB9CiAgICB9CiAgICBpZiAoLW5vdCAkaGFzRXh0cmEpIHsK
+ICAgICAgICAkZG9uZSA9ICRmYWxzZQogICAgICAgIGZvciAoJGkgPSAwOyAkaSAtbHQgJGxpbmVz
+LkNvdW50OyAkaSsrKSB7CiAgICAgICAgICAgIGlmICgkbGluZXNbJGldIC1tYXRjaCAnXiNleHRy
+YWludGY9JykgeyAkbGluZXNbJGldID0gJ2V4dHJhaW50Zj1sdWFpbnRmJzsgJGRvbmUgPSAkdHJ1
+ZTsgYnJlYWsgfQogICAgICAgIH0KICAgICAgICBpZiAoLW5vdCAkZG9uZSkgeyAkbGluZXMuQWRk
+KCdleHRyYWludGY9bHVhaW50ZicpIH0KICAgIH0KICAgIGlmICgtbm90ICRoYXNJbnRmKSB7CiAg
+ICAgICAgJGRvbmUgPSAkZmFsc2UKICAgICAgICBmb3IgKCRpID0gMDsgJGkgLWx0ICRsaW5lcy5D
+b3VudDsgJGkrKykgewogICAgICAgICAgICBpZiAoJGxpbmVzWyRpXSAtbWF0Y2ggJ14jbHVhLWlu
+dGY9JykgeyAkbGluZXNbJGldID0gJ2x1YS1pbnRmPW5ldGVhc2VfdGlja2VyJzsgJGRvbmUgPSAk
+dHJ1ZTsgYnJlYWsgfQogICAgICAgIH0KICAgICAgICBpZiAoLW5vdCAkZG9uZSkgeyAkbGluZXMu
+QWRkKCdsdWEtaW50Zj1uZXRlYXNlX3RpY2tlcicpIH0KICAgIH0KICAgICRubCA9ICJgcmBuIgog
+ICAgV3JpdGUtVXRmOE5vQm9tICRyYyAoKCRsaW5lcyAtam9pbiAkbmwpICsgJG5sKQp9CmZ1bmN0
+aW9uIEludm9rZS1Db3JlSW5zdGFsbChbc3RyaW5nXSRGcm9tRGlyKSB7CiAgICAkbHVhUm9vdCA9
+IEpvaW4tUGF0aCAkZW52OkFQUERBVEEgJ3ZsY1xsdWEnCiAgICAkZXh0RGlyID0gSm9pbi1QYXRo
+ICRsdWFSb290ICdleHRlbnNpb25zJwogICAgJG1vZERpciA9IEpvaW4tUGF0aCAkbHVhUm9vdCAn
+bW9kdWxlcycKICAgICRpbnREaXIgPSBKb2luLVBhdGggJGx1YVJvb3QgJ2ludGYnCiAgICBmb3Jl
+YWNoICgkZCBpbiBAKCRleHREaXIsICRtb2REaXIsICRpbnREaXIpKSB7CiAgICAgICAgaWYgKC1u
+b3QgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGQpKSB7ICRudWxsID0gTmV3LUl0ZW0gLUl0ZW1U
+eXBlIERpcmVjdG9yeSAtRm9yY2UgLVBhdGggJGQgfQogICAgfQogICAgJG1hcCA9IEAoCiAgICAg
+ICAgQHsgTj0nbmV0ZWFzZV9zZWFyY2gubHVhJzsgICBEPSRleHREaXIgfSwKICAgICAgICBAeyBO
+PSduZXRlYXNlX2x5cmljcy5sdWEnOyAgIEQ9JGV4dERpciB9LAogICAgICAgIEB7IE49J25ldGVh
+c2VfcGxheWxpc3QubHVhJzsgRD0kZXh0RGlyIH0sCiAgICAgICAgQHsgTj0nbmV0ZWFzZV9zb3Vy
+Y2VzLmx1YSc7ICBEPSRleHREaXIgfSwKICAgICAgICBAeyBOPSduZXRlYXNlX3VuaW5zdGFsbC5s
+dWEnO0Q9JGV4dERpciB9LAogICAgICAgIEB7IE49J25ldGVhc2VfbGliLmx1YSc7ICAgICAgRD0k
+bW9kRGlyIH0sCiAgICAgICAgQHsgTj0nbmV0ZWFzZV90aWNrZXIubHVhJzsgICBEPSRpbnREaXIg
+fQogICAgKQogICAgZm9yZWFjaCAoJG0gaW4gJG1hcCkgewogICAgICAgICRzID0gSm9pbi1QYXRo
+ICRGcm9tRGlyICRtLk4KICAgICAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAk
+cykpIHsgdGhyb3cgKCLmj5Lku7bljIXnvLrlsJHmlofku7bvvJoiICsgJG0uTikgfQogICAgICAg
+ICRkc3QgPSBKb2luLVBhdGggJG0uRCAkbS5OCiAgICAgICAgdHJ5IHsKICAgICAgICAgICAgQ29w
+eS1JdGVtIC1MaXRlcmFsUGF0aCAkcyAtRGVzdGluYXRpb24gJGRzdCAtRm9yY2UKICAgICAgICB9
+IGNhdGNoIHsKICAgICAgICAgICAgdGhyb3cgKCLml6Dms5XlhpnlhaUgIiArICRtLk4gKyAi77yI
+5paH5Lu25Y+v6IO95q2j6KKrIFZMQyDljaDnlKjvvIzor7flrozlhajlhbPpl60gVkxDIOWQjumH
+jeivle+8ie+8miIgKyAkXy5FeGNlcHRpb24uTWVzc2FnZSkKICAgICAgICB9CiAgICAgICAgaWYg
+KChHZXQtU2hhMjU2VGV4dCAkcykgLW5lIChHZXQtU2hhMjU2VGV4dCAkZHN0KSkgeyB0aHJvdyAo
+IuaWh+S7tuWGmeWFpeagoemqjOacqumAmui/h++8miIgKyAkbS5OKSB9CiAgICAgICAgU2F5ICgi
+ICBb5bey5a6J6KOFXSAiICsgJG0uTikgMTAKICAgIH0KICAgIEFwcGx5LUluc3RhbGxWbGNyYwog
+ICAgU2F5ICIgIFvlt7LphY3nva5dIFZMQyDlrprml7blmajmjqXlj6PvvIhleHRyYWludGY9bHVh
+aW50Zu+8jGx1YS1pbnRmPW5ldGVhc2VfdGlja2Vy77yJ77yM5Li755WM6Z2i5L+d5oyBIFF0IOS4
+jeWPmCIgMTAKfQpmdW5jdGlvbiBJbnZva2UtQ29yZVVuaW5zdGFsbCB7CiAgICAkbHVhUm9vdCA9
+IEpvaW4tUGF0aCAkZW52OkFQUERBVEEgJ3ZsY1xsdWEnCiAgICAkZXh0RGlyID0gSm9pbi1QYXRo
+ICRsdWFSb290ICdleHRlbnNpb25zJwogICAgJG1vZERpciA9IEpvaW4tUGF0aCAkbHVhUm9vdCAn
+bW9kdWxlcycKICAgICRpbnREaXIgPSBKb2luLVBhdGggJGx1YVJvb3QgJ2ludGYnCiAgICAkY291
+bnQgPSAwCiAgICAkdGFyZ2V0cyA9IEAoCiAgICAgICAgKEpvaW4tUGF0aCAkZXh0RGlyICduZXRl
+YXNlX3NlYXJjaC5sdWEnKSwKICAgICAgICAoSm9pbi1QYXRoICRleHREaXIgJ25ldGVhc2VfbHly
+aWNzLmx1YScpLAogICAgICAgIChKb2luLVBhdGggJGV4dERpciAnbmV0ZWFzZV9wbGF5bGlzdC5s
+dWEnKSwKICAgICAgICAoSm9pbi1QYXRoICRleHREaXIgJ25ldGVhc2Vfc291cmNlcy5sdWEnKSwK
+ICAgICAgICAoSm9pbi1QYXRoICRleHREaXIgJ25ldGVhc2VfdW5pbnN0YWxsLmx1YScpLAogICAg
+ICAgIChKb2luLVBhdGggJG1vZERpciAnbmV0ZWFzZV9saWIubHVhJyksCiAgICAgICAgKEpvaW4t
+UGF0aCAkaW50RGlyICduZXRlYXNlX3RpY2tlci5sdWEnKQogICAgKQogICAgZm9yZWFjaCAoJGYg
+aW4gJHRhcmdldHMpIHsKICAgICAgICBpZiAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkZikgewog
+ICAgICAgICAgICBSZW1vdmUtSXRlbSAtTGl0ZXJhbFBhdGggJGYgLUZvcmNlIC1FcnJvckFjdGlv
+biBTdG9wCiAgICAgICAgICAgIGlmICgtbm90IChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRmKSkg
+ewogICAgICAgICAgICAgICAgU2F5ICgiICBb5bey5Yig6ZmkXSAiICsgKFNwbGl0LVBhdGggJGYg
+LUxlYWYpKSAxMAogICAgICAgICAgICAgICAgJGNvdW50KysKICAgICAgICAgICAgfSBlbHNlIHsK
+ICAgICAgICAgICAgICAgIHRocm93ICgi5pyq6IO95Yig6ZmkICIgKyAkZiArICLvvIzor7flhYjl
+hbPpl60gVkxDIOWQjumHjeivleOAgiIpCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICB9CiAg
+ICAkZXh0cmFGaWxlcyA9IEAoCiAgICAgICAgKEpvaW4tUGF0aCAkbHVhUm9vdCAnbmV0ZWFzZV9u
+b3dfcGxheWluZy5qc29uJyksCiAgICAgICAgKEpvaW4tUGF0aCAkZW52OlRFTVAgJ25ldGVhc2Vf
+bHlyaWNzLmhlYXJ0YmVhdCcpCiAgICApCiAgICBmb3JlYWNoICgkZiBpbiAkZXh0cmFGaWxlcykg
+ewogICAgICAgIGlmIChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRmKSB7CiAgICAgICAgICAgIFJl
+bW92ZS1JdGVtIC1MaXRlcmFsUGF0aCAkZiAtRm9yY2UgLUVycm9yQWN0aW9uIFNpbGVudGx5Q29u
+dGludWUKICAgICAgICAgICAgaWYgKC1ub3QgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGYpKSB7
+CiAgICAgICAgICAgICAgICBTYXkgKCIgIFvlt7LmuIXnkIZdICIgKyAoU3BsaXQtUGF0aCAkZiAt
+TGVhZikpCiAgICAgICAgICAgICAgICAkY291bnQrKwogICAgICAgICAgICB9CiAgICAgICAgfQog
+ICAgfQogICAgJHJjID0gSm9pbi1QYXRoICRlbnY6QVBQREFUQSAndmxjXHZsY3JjJwogICAgaWYg
+KFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJHJjKSB7CiAgICAgICAgJGxpbmVzID0gW1N5c3RlbS5D
+b2xsZWN0aW9ucy5HZW5lcmljLkxpc3Rbc3RyaW5nXV06Om5ldygpCiAgICAgICAgZm9yZWFjaCAo
+JGwgaW4gW1N5c3RlbS5JTy5GaWxlXTo6UmVhZEFsbExpbmVzKCRyYywgW1N5c3RlbS5UZXh0LkVu
+Y29kaW5nXTo6VVRGOCkpIHsgJGxpbmVzLkFkZCgkbCkgfQogICAgICAgICRjaGFuZ2VkID0gJGZh
+bHNlCiAgICAgICAgZm9yICgkaSA9IDA7ICRpIC1sdCAkbGluZXMuQ291bnQ7ICRpKyspIHsKICAg
+ICAgICAgICAgJGwgPSAkbGluZXNbJGldCiAgICAgICAgICAgIGlmICgkbCAtbWF0Y2ggJ15ccypl
+eHRyYWludGZccyo9JykgewogICAgICAgICAgICAgICAgJHYgPSAoJGwgLXNwbGl0ICc9JywgMilb
+MV0KICAgICAgICAgICAgICAgICRrZWVwID0gQCgpCiAgICAgICAgICAgICAgICBmb3JlYWNoICgk
+dG9rIGluICgkdiAtc3BsaXQgJywnKSkgeyAkdDIgPSAkdG9rLlRyaW0oKTsgaWYgKCR0MiAtbmUg
+JycgLWFuZCAkdDIgLW5lICdsdWFpbnRmJykgeyAka2VlcCArPSAkdDIgfSB9CiAgICAgICAgICAg
+ICAgICAkbmV3bGluZSA9IGlmICgka2VlcC5Db3VudCAtZ3QgMCkgeyAnZXh0cmFpbnRmPScgKyAo
+JGtlZXAgLWpvaW4gJywnKSB9IGVsc2UgeyAnI2V4dHJhaW50Zj0nIH0KICAgICAgICAgICAgICAg
+IGlmICgkbmV3bGluZSAtbmUgJGwpIHsgJGxpbmVzWyRpXSA9ICRuZXdsaW5lOyAkY2hhbmdlZCA9
+ICR0cnVlIH0KICAgICAgICAgICAgfSBlbHNlaWYgKCRsIC1tYXRjaCAnXlxzKmx1YS1pbnRmXHMq
+PVxzKm5ldGVhc2VfdGlja2VyXHMqJCcpIHsKICAgICAgICAgICAgICAgICRsaW5lc1skaV0gPSAn
+I2x1YS1pbnRmPWR1bW15JzsgJGNoYW5nZWQgPSAkdHJ1ZQogICAgICAgICAgICB9CiAgICAgICAg
+fQogICAgICAgIGlmICgkY2hhbmdlZCkgewogICAgICAgICAgICAkbmwgPSAiYHJgbiIKICAgICAg
+ICAgICAgV3JpdGUtVXRmOE5vQm9tICRyYyAoKCRsaW5lcyAtam9pbiAkbmwpICsgJG5sKQogICAg
+ICAgICAgICBTYXkgIiAgW+W3sui/mOWOn10gdmxjcmMg5a6a5pe25Zmo6YWN572u77yI5L+d55WZ
+5Y6f55WM6Z2i6K6+572u77yJIiAxMAogICAgICAgIH0KICAgIH0KICAgIGZvcmVhY2ggKCRkIGlu
+IEAoJGV4dERpciwgJG1vZERpciwgJGludERpcikpIHsKICAgICAgICBpZiAoVGVzdC1QYXRoIC1M
+aXRlcmFsUGF0aCAkZCkgewogICAgICAgICAgICBpZiAoQChHZXQtQ2hpbGRJdGVtIC1MaXRlcmFs
+UGF0aCAkZCAtRm9yY2UpLkNvdW50IC1lcSAwKSB7CiAgICAgICAgICAgICAgICBSZW1vdmUtSXRl
+bSAtTGl0ZXJhbFBhdGggJGQgLUZvcmNlIC1FcnJvckFjdGlvbiBTaWxlbnRseUNvbnRpbnVlCiAg
+ICAgICAgICAgIH0KICAgICAgICB9CiAgICB9CiAgICBTYXkgIiIKICAgIFNheSAoIuWNuOi9veWu
+jOaIkO+8jOWFsea4heeQhiAiICsgJGNvdW50ICsgIiDkuKrmj5Lku7bnm7jlhbPmlofku7bjgIIi
+KSAxMQogICAgJGNmZyA9IEpvaW4tUGF0aCAkbHVhUm9vdCAnbmV0ZWFzZV9zb3VyY2VzLmpzb24n
+CiAgICBpZiAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkY2ZnKSB7CiAgICAgICAgU2F5ICgi5L2g
+55qE6Ieq5a6a5LmJ5p2l5rqQ6YWN572u5bey5L+d55WZ5ZyoICIgKyAkY2ZnICsgIu+8iOWmgumc
+gOW9u+W6leWIoOmZpOivt+aJi+WKqOWIoOmZpOivpeaWh+S7tu+8iSIpCiAgICB9CiAgICBTYXkg
+Iuivt+mHjeaWsOaJk+W8gCBWTEMg5L2/5pu05pS555Sf5pWI44CCIiAxMQp9CnRyeSB7CiAgICBT
+YXkgIiIgMTEKICAgIFNheSAiPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09
+PT09IiAxMQogICAgU2F5ICIgIFZMQyDpn7PkuZDmj5Lku7Ygwrcg5LiA6ZSu5Y246L29IiAxMQog
+ICAgU2F5ICI9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0iIDExCiAg
+ICBTYXkgIiIKICAgIENoZWNrLVZsY1J1bm5pbmcKICAgIEludm9rZS1Db3JlVW5pbnN0YWxsCiAg
+ICBXYWl0LUVudGVyCiAgICBleGl0IDAKfSBjYXRjaCB7CiAgICBTYXkgIiIKICAgIFNheSAoIuOA
+kOWNuOi9veacquWujOaIkOOAkSIgKyAkXy5FeGNlcHRpb24uTWVzc2FnZSkgMTIKICAgIFNheSAi
+6K+35YWI5a6M5YWo5YWz6ZetIFZMQyDlkI7ph43mlrDlj4zlh7vmnKzohJrmnKzjgIIiIDE0CiAg
+ICBXYWl0LUVudGVyCiAgICBleGl0IDEKfQ==
