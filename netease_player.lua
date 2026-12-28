@@ -2,21 +2,22 @@
     音乐聚合播放器 —— VLC 插件扩展入口（内嵌播放屏版）
     打开方式：VLC 顶部菜单「视图」->「音乐聚合播放器」
     说明：
-      1) 纯 {"menu"} 扩展，不弹网页、不弹对话框；
-      2) 音乐聚合播放器直接内嵌在 VLC 主窗口里显示（保留顶部菜单栏），任务栏只有 VLC 一个图标；
-      3) 再点一次菜单（或点播放屏右上角「收起播放屏」）即可收起，恢复原版界面；
-      4) 内置互斥单实例，重复打开绝不多开。
+      1) 采用标准 trigger 单次触发模式：菜单固定为普通一项，不带勾选勾、不带子菜单箭头；
+      2) 点一下菜单：打开音乐播放器（内嵌于 VLC 窗口内）；
+      3) 再点一下菜单：收起音乐播放器（恢复 VLC 原版界面）；
+         也可点播放屏右上角「收起播放屏」收起（音乐可在后台继续播放）。
+      4) 音乐播放器直接内嵌在 VLC 主窗口里显示，任务栏只有 VLC 一个图标，内置互斥单实例绝不多开。
 ]]
 
 function descriptor()
     return {
         title = "音乐聚合播放器",
-        version = "2.7.0",
+        version = "2.8.0",
         author = "VLC Music Aggregator",
         url = "https://github.com/X0X00WOW/vlc-music-plugin",
-        shortdesc = "开关内嵌于 VLC 的音乐聚合播放器",
-        description = "在 VLC 窗口内直接打开音乐聚合播放屏：多曲库聚合、36 分类、逐字歌词高亮、滚轮精细调音量。",
-        capabilities = {"menu"}
+        shortdesc = "音乐聚合播放器",
+        description = "在 VLC 窗口内直接打开/收起内嵌音乐聚合播放屏：多曲库聚合、36 分类、逐字歌词高亮、滚轮精细调音量。",
+        capabilities = { "trigger" }
     }
 end
 
@@ -24,15 +25,27 @@ local function toggle_screen()
     local appdata = os.getenv("APPDATA") or ""
     local screen_exe = appdata .. "\\vlc\\lua\\http\\music\\client\\MusicScreen.exe"
     local f = io.open(screen_exe, "rb")
-    if not f then return end
+    if not f then
+        if vlc and vlc.msg then
+            vlc.msg.err("[MusicPlugin] 找不到播放屏组件: " .. screen_exe)
+        end
+        return false
+    end
     f:close()
-    pcall(function()
-        os.execute('start "" "' .. screen_exe .. '" /toggle')
-    end)
+    os.execute('start "" "' .. screen_exe .. '" /toggle')
+    return true
 end
 
-function activate()
+function trigger()
     pcall(toggle_screen)
+end
+
+-- 兼容入口：若外部以激活方式调用，也走同一套开关逻辑并立即释放扩展，避免残留勾选状态
+function activate()
+    pcall(function()
+        toggle_screen()
+        if vlc and vlc.deactivate then pcall(vlc.deactivate) end
+    end)
 end
 
 function deactivate() end
