@@ -9,11 +9,11 @@
 
 > **最省事方式（推荐）**：下载下面这一个文件，双击运行，自动联网拉取整包并完成安装，**无需解压其他东西**：
 
-### [⬇️ 点击下载：一键自动安装.cmd（单文件自动装）](https://github.com/X0X00WOW/vlc-music-plugin/releases/latest/download/%E4%B8%80%E9%94%AE%E8%87%AA%E5%8A%A8%E5%AE%89%E8%A3%85.cmd)
+### [⬇️ 点击下载：一键自动安装.cmd（单文件自动装）](https://github.com/X0X00WOW/vlc-music-plugin/releases/latest/download/install-auto.cmd)
 
 | 一键离线包（完整解压后双击安装） | 一键卸载 |
 | --- | --- |
-| [📦 下载完整一键安装包 VLC音乐插件.zip](https://github.com/X0X00WOW/vlc-music-plugin/releases/latest/download/VLC%E9%9F%B3%E4%B9%90%E6%8F%92%E4%BB%B6.zip) | [🗑️ 下载一键卸载脚本](https://github.com/X0X00WOW/vlc-music-plugin/releases/latest/download/%E4%B8%80%E9%94%AE%E5%8D%B8%E8%BD%BDVLC%E9%9F%B3%E4%B9%90%E6%8F%92%E4%BB%B6.cmd) |
+| [📦 下载完整一键安装包 VLC音乐插件.zip](https://github.com/X0X00WOW/vlc-music-plugin/releases/latest/download/VLC-Music-Plugin.zip) | [🗑️ 下载一键卸载脚本](https://github.com/X0X00WOW/vlc-music-plugin/releases/latest/download/uninstall.cmd) |
 
 **离线包极简 3 步**：
 1. 点上面的 ZIP 链接下载，**右键 → 全部解压缩**（解压后会得到一个 `VLC音乐插件` 文件夹，文件不会散一地）。
