@@ -11,7 +11,8 @@ local M = {}
 
 local OUTER_URL  = "https://music.163.com/song/media/outer/url?id=%s.mp3"
 local NE_SEARCH  = "https://music.163.com/api/search/get/web?csrf_token=&s=%s&type=1&offset=0&total=true&limit=%d"
-local NE_LYRIC   = "https://music.163.com/api/song/lyric?id=%s&lv=1&kv=1&tv=-1"
+local NE_LYRIC   = "https://music.163.com/api/song/lyric?id=%s&lv=-1&kv=-1&tv=-1"
+local NE_YRC     = "https://music.163.com/api/song/lyric/v1?lv=1&yv=1&tv=1&id=%s"
 local KW_SEARCH  = "https://search.kuwo.cn/r.s?all=%s&ft=music&itemset=web_2013&client=kt&pn=0&rn=30&rformat=json&encoding=utf8"
 local KW_PLAY    = "https://antiserver.kuwo.cn/anti.s?useless=/resource/&format=mp3&rid=MUSIC_%s&response=url&type=convert_url&br=128kmp3"
 local KW_LYRIC   = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=%s"
@@ -19,7 +20,7 @@ local QQ_SEARCH  = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=%s&p=1&n
 local KG_LRC_SCH = "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=%s"
 local KG_LRC_DL  = "https://lyrics.kugou.com/download?ver=1&client=pc&id=%s&accesskey=%s&fmt=lrc&charset=utf8"
 
-local AUDIO_EXTS = { mp3=true, flac=true, m4a=true, wav=true, ogg=true, wma=true, ape=true, aac=true, opus=true }
+local AUDIO_EXTS = { mp3=true, flac=true, m4a=true, mp4=true, wav=true, ogg=true, wma=true, ape=true, aac=true, opus=true }
 
 --------------------------------------------------------------------
 -- 基础工具
@@ -799,14 +800,67 @@ local function ne_search(keyword, limit)
     return out
 end
 
+function M.ne_search_songs(keyword, limit)
+    return ne_search(keyword, limit or 8)
+end
+
+local ne_lrc_cache, ne_lrc_cache_n = {}, 0
 local function ne_lyric_by_id(id)
-    local body = M.http_get(string.format(NE_LYRIC, tostring(id)))
+    if not id or tostring(id) == "" then return nil end
+    local k = tostring(id)
+    if ne_lrc_cache[k] then return ne_lrc_cache[k] end
+    for attempt = 1, 2 do
+        local body = M.http_get(string.format(NE_LYRIC, k))
+        if body then
+            local ok, data = pcall(M.json_decode, body)
+            if ok and type(data) == "table" then
+                local lyric = data.lrc and data.lrc.lyric
+                if type(lyric) == "string" and M.trim(lyric) ~= "" then
+                    if ne_lrc_cache_n > 80 then ne_lrc_cache, ne_lrc_cache_n = {}, 0 end
+                    ne_lrc_cache[k] = lyric
+                    ne_lrc_cache_n = ne_lrc_cache_n + 1
+                    return lyric
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- 网易云逐字歌词（yrc）：每个字带精确起止毫秒，解析为 {t,text,chars={{t,d,text}}}，卡拉OK逐字高亮真正同步
+function M.ne_yrc_lines(id)
+    if not id or tostring(id) == "" then return nil end
+    local body = M.http_get(string.format(NE_YRC, tostring(id)))
     if not body then return nil end
     local ok, data = pcall(M.json_decode, body)
     if not ok or type(data) ~= "table" then return nil end
-    local lyric = data.lrc and data.lrc.lyric
-    if type(lyric) ~= "string" or M.trim(lyric) == "" then return nil end
-    return lyric
+    local yrc = data.yrc and data.yrc.lyric
+    if type(yrc) ~= "string" or M.trim(yrc) == "" then return nil end
+    local out = {}
+    for line in (yrc .. "\n"):gmatch("(.-)\r?\n") do
+        local ls = line:match("^%s*%[(%d+),%d+%]")
+        if ls then
+            local rest = line:gsub("^%s*%[%d+,%d+%]", "")
+            local chars = {}
+            local pos = 1
+            while true do
+                local s, e, cs, cd = rest:find("%((%d+),(%d+),%d+%)", pos)
+                if not s then break end
+                local nextS = rest:find("%(", e + 1)
+                local txt = rest:sub(e + 1, (nextS and nextS - 1) or #rest)
+                chars[#chars + 1] = { t = tonumber(cs) / 1000, d = tonumber(cd) / 1000, text = txt }
+                pos = e + 1
+            end
+            local text = ""
+            for _, c in ipairs(chars) do text = text .. c.text end
+            if #chars > 0 and M.trim(text) ~= "" then
+                out[#out + 1] = { t = tonumber(ls) / 1000, text = text, chars = chars }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.t < b.t end)
+    if #out == 0 then return nil end
+    return out
 end
 
 --------------------------------------------------------------------
@@ -1372,6 +1426,752 @@ function M.dir_readable(dir_path)
     return list_local_dir(dir_path) ~= nil
 end
 
+--------------------------------------------------------------------
+-- 本地媒体元数据解析（MP3 ID3v2/v1、FLAC、M4A/MP4：标题/歌手/专辑/时长/封面）
+--------------------------------------------------------------------
+local LME_Z = string.char(0)
+
+local function lme_u32be(s, i)
+    local a, b, c, d = s:byte(i, i + 3)
+    if not d then return 0 end
+    return a * 16777216 + b * 65536 + c * 256 + d
+end
+local function lme_u24be(s, i)
+    local a, b, c = s:byte(i, i + 2)
+    if not c then return 0 end
+    return a * 65536 + b * 256 + c
+end
+local function lme_u32le(s, i)
+    local a, b, c, d = s:byte(i, i + 3)
+    if not d then return 0 end
+    return a + b * 256 + c * 65536 + d * 16777216
+end
+local function lme_u64be(s, i)
+    return lme_u32be(s, i) * 4294967296 + lme_u32be(s, i + 4)
+end
+
+local function lme_is_utf8(s)
+    local i, n = 1, #s
+    while i <= n do
+        local b = s:byte(i)
+        if b < 0x80 then
+            i = i + 1
+        elseif b >= 0xC2 and b <= 0xDF then
+            local b2 = s:byte(i + 1)
+            if not b2 or b2 < 0x80 or b2 >= 0xC0 then return false end
+            i = i + 2
+        elseif b >= 0xE0 and b <= 0xEF then
+            local b2, b3 = s:byte(i + 1), s:byte(i + 2)
+            if not b3 or b2 < 0x80 or b2 >= 0xC0 or b3 < 0x80 or b3 >= 0xC0 then return false end
+            i = i + 3
+        elseif b >= 0xF0 and b <= 0xF4 then
+            local b2, b3, b4 = s:byte(i + 1), s:byte(i + 2), s:byte(i + 3)
+            if not b4 or b2 < 0x80 or b2 >= 0xC0 or b3 < 0x80 or b3 >= 0xC0 or b4 < 0x80 or b4 >= 0xC0 then return false end
+            i = i + 4
+        else
+            return false
+        end
+    end
+    return true
+end
+
+local function lme_clean_ansi_text(s)
+    if not s then return "" end
+    s = s:gsub(LME_Z, "")
+    s = M.trim(s)
+    if s == "" then return "" end
+    if lme_is_utf8(s) then return s end
+    if type(vlc.strings) == "table" and vlc.strings.from_charset then
+        for _, cs in ipairs({ "GB18030", "GBK", "WINDOWS-1252", "ISO-8859-1" }) do
+            local ok, conv = pcall(vlc.strings.from_charset, cs, s)
+            if ok and type(conv) == "string" and conv ~= "" and lme_is_utf8(conv) then
+                return M.trim(conv:gsub(LME_Z, ""))
+            end
+        end
+    end
+    return s
+end
+
+local function lme_utf16_to_utf8(bytes, isLE)
+    local out = {}
+    local n = #bytes
+    local i = 1
+    while i + 1 <= n do
+        local b1, b2 = bytes:byte(i), bytes:byte(i + 1)
+        local u = isLE and (b1 + b2 * 256) or (b1 * 256 + b2)
+        if u == 0 then break end
+        if u >= 0xD800 and u <= 0xDBFF then
+            if i + 3 <= n then
+                local c1, c2 = bytes:byte(i + 2), bytes:byte(i + 3)
+                local lo = isLE and (c1 + c2 * 256) or (c1 * 256 + c2)
+                if lo >= 0xDC00 and lo <= 0xDFFF then
+                    local cp = 0x10000 + (u - 0xD800) * 0x400 + (lo - 0xDC00)
+                    out[#out + 1] = M.utf8_char(cp)
+                    i = i + 2
+                end
+            end
+        elseif u >= 0xDC00 and u <= 0xDFFF then
+            -- 孤立低位代理，跳过
+        else
+            out[#out + 1] = M.utf8_char(u)
+        end
+        i = i + 2
+    end
+    return M.trim(table.concat(out))
+end
+
+local function lme_decode_id3_text(fdata)
+    if not fdata or #fdata < 1 then return "" end
+    local enc = fdata:byte(1)
+    local body = fdata:sub(2)
+    if enc == 1 or enc == 2 then
+        local isLE = (enc == 1)
+        local first1, first2 = body:byte(1), body:byte(2)
+        if first1 == 0xFF and first2 == 0xFE then isLE = true; body = body:sub(3)
+        elseif first1 == 0xFE and first2 == 0xFF then isLE = false; body = body:sub(3) end
+        return lme_utf16_to_utf8(body, isLE)
+    elseif enc == 3 then
+        local cut = body:find(LME_Z, 1, true)
+        if cut then body = body:sub(1, cut - 1) end
+        return M.trim(body)
+    else
+        return lme_clean_ansi_text(body)
+    end
+end
+
+local function lme_trim_image(raw)
+    if not raw or #raw < 16 then return nil end
+    local soi = raw:find(string.char(0xFF, 0xD8), 1, true)
+    if soi then
+        local pos, lastE = soi, nil
+        while true do
+            local s = raw:find(string.char(0xFF, 0xD9), pos, true)
+            if not s then break end
+            lastE = s
+            pos = s + 2
+        end
+        if lastE then
+            local img = raw:sub(soi, lastE + 1)
+            if #img >= 32 and #img <= 16 * 1024 * 1024 then return img, "jpg" end
+        end
+        return nil
+    end
+    local p = raw:find(string.char(0x89, 0x50, 0x4E, 0x47), 1, true)
+    if p then
+        local pos, lastE = p, nil
+        while true do
+            local s = raw:find("IEND", pos, true)
+            if not s then break end
+            lastE = s
+            pos = s + 4
+        end
+        if lastE and lastE + 7 <= #raw then
+            local img = raw:sub(p, lastE + 7)
+            if #img <= 16 * 1024 * 1024 then return img, "png" end
+        end
+    end
+    return nil
+end
+
+local function lme_save_cover(imgRaw)
+    local img, ext = lme_trim_image(imgRaw)
+    if not img then return "" end
+    local h = 5381
+    local step = math.max(1, math.floor(#img / 4096))
+    for i = 1, math.min(#img, 8192), step do
+        h = (h * 33 + img:byte(i)) % 2147483647
+    end
+    local fname = "cov_" .. tostring(h) .. "_" .. tostring(#img) .. "." .. ext
+    local cacheDir = vlc.config.configdir() .. "/lua/http/music/cover_cache"
+    local picUrl = "api.json?action=cover_img&name=" .. fname
+    pcall(function() if vlc.io and vlc.io.mkdir then vlc.io.mkdir(cacheDir, 493) end end)
+    local lp = cacheDir .. "/" .. fname
+    local f = open_file(lp, "rb")
+    if f then
+        f:close()
+        return picUrl
+    end
+    if M.write_file(lp, img) then
+        local f2 = open_file(lp, "rb")
+        if f2 then f2:close(); return picUrl end
+    end
+    -- 兜底：目录尚未创建时通过系统命令创建后重试一次
+    pcall(function() os.execute('mkdir "' .. cacheDir:gsub("/", "\\") .. '" >nul 2>nul') end)
+    if M.write_file(lp, img) then
+        local f3 = open_file(lp, "rb")
+        if f3 then f3:close(); return picUrl end
+    end
+    return ""
+end
+
+local function lme_mp3_duration_est(f, fileSize, audioStart)
+    -- 扫描第一个 MPEG 音频帧头估算时长
+    local scanStart = audioStart or 0
+    local buf
+    pcall(function() f:seek("set", scanStart); buf = f:read(65536) end)
+    if not buf then return 0 end
+    local br_v1_l3 = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 }
+    local br_v2_l3 = { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 }
+    local sr_v1 = { 44100, 48000, 32000 }
+    for i = 1, #buf - 40 do
+        local b1, b2, b3, b4 = buf:byte(i, i + 3)
+        if b1 == 0xFF and (b2 >= 0xE0) and b2 < 0xFF then
+            local vb = math.floor(b2 / 8) % 4
+            if vb ~= 1 then
+                local brIdx = math.floor(b3 / 16) % 16
+                local srIdx = math.floor(b3 % 16) % 4
+                local srBase = sr_v1[srIdx + 1] or 44100
+                local sr = srBase
+                if vb == 2 then sr = math.floor(srBase / 2) elseif vb == 0 then sr = math.floor(srBase / 4) end
+                local br = (vb == 3) and (br_v1_l3[brIdx + 1] or 128) or (br_v2_l3[brIdx + 1] or 128)
+                local spf = (vb == 3) and 1152 or 576
+                if br > 0 and sr > 0 then
+                    -- 检查 Xing/Info VBR 头（侧信息长度：MPEG1 mono 17 / stereo 32；MPEG2 mono 9 / stereo 17）
+                    local mode = math.floor(b4 / 64) % 4
+                    local isMono = (mode == 3)
+                    local sideInfo = (vb == 3) and (isMono and 17 or 32) or (isMono and 9 or 17)
+                    local xp = i + 4 + sideInfo
+                    local xtag = buf:sub(xp, xp + 3)
+                    if xtag == "Xing" or xtag == "Info" then
+                        local flags = lme_u32be(buf, xp + 4)
+                        if flags % 2 == 1 then
+                            local frames = lme_u32be(buf, xp + 8)
+                            if frames > 0 and frames < 10000000 then
+                                return math.floor(frames * spf / sr)
+                            end
+                        end
+                    end
+                    local audioBytes = math.max(0, fileSize - scanStart)
+                    local sec = math.floor(audioBytes * 8 / (br * 1000))
+                    if sec > 0 and sec < 24 * 3600 then return sec end
+                end
+                break
+            end
+        end
+    end
+    return 0
+end
+
+local function lme_parse_mp3(f, fileSize)
+    local meta = { title = "", artist = "", album = "", duration = 0, pic = "" }
+    local tlen_ms = 0
+    local audioStart = 0
+    local head
+    pcall(function() f:seek("set", 0); head = f:read(262144) end)
+    if not head or #head < 10 then return meta end
+    if head:sub(1, 3) == "ID3" then
+        local ver = head:byte(4)
+        local flags = head:byte(6)
+        local tagSize = (head:byte(7) % 128) * 2097152 + (head:byte(8) % 128) * 16384 + (head:byte(9) % 128) * 128 + (head:byte(10) % 128)
+        if tagSize > 16 * 1024 * 1024 then tagSize = 16 * 1024 * 1024 end
+        local tagEnd = math.min(10 + tagSize, fileSize)
+        audioStart = tagEnd
+        local buf = head
+        if tagEnd > #head then
+            pcall(function() f:seek("set", 0); buf = f:read(tagEnd) end)
+        end
+        local pos = 11
+        if math.floor(flags / 64) % 2 == 1 then
+            local extSz = 0
+            if ver == 4 then
+                local b7, b8, b9, b10 = buf:byte(pos, pos + 3)
+                if b10 then extSz = (b7 % 128) * 2097152 + (b8 % 128) * 16384 + (b9 % 128) * 128 + (b10 % 128) end
+            else
+                extSz = lme_u32be(buf, pos)
+            end
+            if extSz > 4 and extSz < 1048576 then pos = pos + extSz end
+        end
+        local maxFrameRead = tagEnd + 10
+        while pos + 10 <= math.min(#buf + 1, maxFrameRead) and pos + 10 <= tagEnd + 1 do
+            local fid = buf:sub(pos, pos + 3)
+            if not fid or not fid:match("^[%u%d][%u%d][%u%d][%u%d]$") then break end
+            local fsize
+            if ver == 4 then
+                local b1, b2, b3, b4 = buf:byte(pos + 4, pos + 7)
+                fsize = (b1 % 128) * 2097152 + (b2 % 128) * 16384 + (b3 % 128) * 128 + (b4 % 128)
+            else
+                fsize = lme_u32be(buf, pos + 4)
+            end
+            if not fsize or fsize <= 0 or fsize > 16 * 1024 * 1024 then break end
+            local fstart = pos + 10
+            if fstart + fsize - 1 > #buf then
+                if fstart + fsize - 1 <= tagEnd then
+                    local extra
+                    pcall(function() f:seek("set", fstart - 1); extra = f:read(fsize) end)
+                    if extra then buf = buf .. extra end
+                end
+            end
+            local fdata = buf:sub(fstart, math.min(fstart + fsize - 1, #buf))
+            if #fdata > 0 then
+                if fid == "TIT2" and meta.title == "" then
+                    meta.title = lme_decode_id3_text(fdata)
+                elseif fid == "TPE1" and meta.artist == "" then
+                    meta.artist = lme_decode_id3_text(fdata)
+                elseif fid == "TALB" and meta.album == "" then
+                    meta.album = lme_decode_id3_text(fdata)
+                elseif fid == "TPE2" and meta.artist == "" then
+                    meta.artist = lme_decode_id3_text(fdata)
+                elseif fid == "TLEN" then
+                    local ms = tonumber(lme_decode_id3_text(fdata):match("%d+") or "")
+                    if ms and ms > 0 and ms < 24 * 3600 * 1000 then tlen_ms = ms end
+                elseif fid == "APIC" and meta.pic == "" and #fdata > 32 then
+                    local ok_i, perr = pcall(function()
+                        local enc = fdata:byte(1)
+                        local mimeEnd = fdata:find(LME_Z, 2, true)
+                        if mimeEnd then
+                            local descStart = mimeEnd + 2 -- 跳过分隔符与图片类型 1 字节
+                            local imgStart
+                            if enc == 1 or enc == 2 then
+                                local j = descStart
+                                while j + 1 <= #fdata do
+                                    if fdata:byte(j) == 0 and fdata:byte(j + 1) == 0 then imgStart = j + 2; break end
+                                    j = j + 2
+                                end
+                            else
+                                local z = fdata:find(LME_Z, descStart, true)
+                                if z then imgStart = z + 1 end
+                            end
+                            if imgStart and imgStart < #fdata then
+                                meta.pic = lme_save_cover(fdata:sub(imgStart))
+                            end
+                        end
+                    end)
+                end
+            end
+            pos = fstart + fsize
+        end
+    end
+    if (meta.title == "" or meta.artist == "" or meta.album == "") and fileSize >= 128 then
+        local tail
+        pcall(function() f:seek("set", math.max(0, fileSize - 128)); tail = f:read(128) end)
+        if tail and #tail == 128 and tail:sub(1, 3) == "TAG" then
+            if meta.title == "" then meta.title = lme_clean_ansi_text(tail:sub(4, 33)) end
+            if meta.artist == "" then meta.artist = lme_clean_ansi_text(tail:sub(34, 63)) end
+            if meta.album == "" then meta.album = lme_clean_ansi_text(tail:sub(64, 93)) end
+        end
+    end
+    if tlen_ms > 0 then
+        meta.duration = math.floor(tlen_ms / 1000)
+    else
+        local d = 0
+        pcall(function() d = lme_mp3_duration_est(f, fileSize, audioStart) end)
+        meta.duration = d or 0
+    end
+    return meta
+end
+
+local function lme_flac_scan_duration(f, fileSize, sr)
+    if sr <= 0 or fileSize <= 64 then return 0 end
+    local cur = 4
+    for _ = 1, 128 do
+        local h
+        pcall(function() f:seek("set", cur); h = f:read(4) end)
+        if not h or #h < 4 then return 0 end
+        local b0 = h:byte(1)
+        local bl = lme_u24be(h, 2)
+        if bl > 16 * 1024 * 1024 then return 0 end
+        cur = cur + 4 + bl
+        if b0 >= 128 then break end
+    end
+    if cur + 16 >= fileSize then return 0 end
+    local firstPos = cur
+    local totalSamples = 0
+    local frames = 0
+    local maxEnd = math.min(fileSize, firstPos + 6 * 1024 * 1024)
+    local lastFrameEnd = firstPos
+    local alive = true
+    while alive and cur + 12 <= maxEnd and frames < 2500 do
+        local hdr12
+        pcall(function() f:seek("set", cur); hdr12 = f:read(12) end)
+        if not hdr12 or #hdr12 < 12 then alive = false break end
+        local b0, b1 = hdr12:byte(1, 2)
+        local b2 = hdr12:byte(3) or 0
+        local syncOk = (b0 == 255 and (b1 == 248 or b1 == 249))
+        local nextCur = cur
+        if syncOk then
+            local bs = math.floor(b2 / 16)
+            local u = hdr12:byte(5) or 0
+            local utfLen = 1
+            if u >= 254 then utfLen = 7 elseif u >= 252 then utfLen = 6 elseif u >= 248 then utfLen = 5 elseif u >= 240 then utfLen = 4 elseif u >= 224 then utfLen = 3 elseif u >= 192 then utfLen = 2 end
+            local hfull
+            pcall(function() f:seek("set", cur); hfull = f:read(5 + utfLen + 4) end)
+            if hfull and #hfull >= 5 + utfLen then
+                local idxP = 5 + utfLen + 1
+                local p6 = hfull:byte(idxP)
+                local p7 = hfull:byte(idxP + 1)
+                local bsamples = 0
+                if bs == 1 then bsamples = 192
+                elseif bs >= 2 and bs <= 5 then bsamples = 576 * math.floor(2 ^ (bs - 2))
+                elseif bs == 6 and p6 then bsamples = p6 + 1
+                elseif bs == 7 and p6 and p7 then bsamples = p6 * 256 + p7 + 1
+                elseif bs >= 8 and bs <= 15 then bsamples = 256 * math.floor(2 ^ (bs - 8))
+                end
+                if bsamples >= 16 and bsamples <= 65536 then
+                    totalSamples = totalSamples + bsamples
+                    frames = frames + 1
+                end
+            end
+        end
+        -- 搜索下一个帧同步位置
+        local foundNext = false
+        local scanStart = cur + 48
+        for _s = 1, 8 do
+            if scanStart >= maxEnd - 4 then break end
+            local big
+            pcall(function() f:seek("set", scanStart); big = f:read(16384) end)
+            if not big or #big < 4 then break end
+            local p1 = 1
+            while true do
+                local i1 = big:find("\255\248", p1, true)
+                local i2 = big:find("\255\249", p1, true)
+                local idx = nil
+                if i1 and i2 then idx = math.min(i1, i2) elseif i1 then idx = i1 elseif i2 then idx = i2 end
+                if not idx then break end
+                local cand = scanStart + idx - 1
+                if cand - cur >= 48 then
+                    lastFrameEnd = cand
+                    nextCur = cand
+                    foundNext = true
+                    break
+                end
+                p1 = idx + 1
+            end
+            if foundNext then break end
+            scanStart = scanStart + 16382
+        end
+        cur = nextCur
+        if not foundNext then alive = false end
+    end
+    if frames >= 3 then
+        local scannedBytes = lastFrameEnd - firstPos
+        if scannedBytes <= 0 then scannedBytes = lastFrameEnd end
+        if (fileSize - lastFrameEnd) < 262144 and (lastFrameEnd - firstPos) >= (fileSize - firstPos) * 0.7 then
+            return math.floor(totalSamples / sr + 0.5)
+        elseif scannedBytes > 512 then
+            local ratio = (fileSize - firstPos) / scannedBytes
+            local d = math.floor((totalSamples / sr) * ratio + 0.5)
+            if d > 0 and d < 24 * 3600 then return d end
+        end
+    end
+    return 0
+end
+local function lme_parse_flac(f, fileSize)
+    local meta = { title = "", artist = "", album = "", duration = 0, pic = "" }
+    local srEst = 0
+    local magic
+    pcall(function() f:seek("set", 0); magic = f:read(4) end)
+    if magic ~= "fLaC" then return meta end
+    for _ = 1, 64 do
+        local hdr
+        pcall(function() hdr = f:read(4) end)
+        if not hdr or #hdr < 4 then break end
+        local b1 = hdr:byte(1)
+        local last = (b1 >= 128)
+        local btype = b1 % 128
+        local blen = lme_u24be(hdr, 2)
+        if blen > 32 * 1024 * 1024 then break end
+        local okc, curPos = pcall(function() return f:seek("cur", 0) end)
+        if btype == 0 and blen >= 34 then
+            local d
+            pcall(function() d = f:read(34) end)
+            if d and #d >= 18 then
+                local b11, b12, b13, b14 = d:byte(11, 14)
+                srEst = srEst or 0
+                local sr = math.floor((b11 * 65536 + b12 * 256 + b13) / 16)
+                local totalSamples = (b14 % 16) * 4294967296 + lme_u32be(d, 15)
+                srEst = sr
+                if sr > 0 and totalSamples > 0 then meta.duration = math.floor(totalSamples / sr) end
+            end
+            if okc and curPos then pcall(function() f:seek("set", curPos + blen) end) else pcall(function() f:seek("cur", blen - 34) end) end
+        elseif btype == 4 and blen > 8 and blen <= 8 * 1024 * 1024 then
+            local d
+            pcall(function() d = f:read(blen) end)
+            if d and #d >= 8 then
+                local ok_v = pcall(function()
+                    local vendorLen = lme_u32le(d, 1)
+                    local pos = 5 + vendorLen
+                    if pos + 4 <= #d + 1 then
+                        local count = lme_u32le(d, pos)
+                        pos = pos + 4
+                        if count > 500 then count = 500 end
+                        for _i = 1, count do
+                            if pos + 4 > #d + 1 then break end
+                            local len = lme_u32le(d, pos)
+                            pos = pos + 4
+                            if len < 0 or pos + len - 1 > #d then break end
+                            local entry = d:sub(pos, pos + len - 1)
+                            pos = pos + len
+                            local eq = entry:find("=", 1, true)
+                            if eq and eq > 1 then
+                                local k = entry:sub(1, eq - 1):upper()
+                                local v = M.trim(entry:sub(eq + 1))
+                                if k == "TITLE" and meta.title == "" and v ~= "" then
+                                    meta.title = v
+                                elseif k == "ARTIST" and v ~= "" then
+                                    if meta.artist == "" then meta.artist = v elseif not meta.artist:find(v, 1, true) and #meta.artist < 80 then meta.artist = meta.artist .. " / " .. v end
+                                elseif k == "ALBUM" and meta.album == "" and v ~= "" then
+                                    meta.album = v
+                                end
+                            end
+                        end
+                    end
+                end)
+            end
+            if okc and curPos then pcall(function() f:seek("set", curPos + blen) end) else pcall(function() f:seek("cur", blen) end) end
+        elseif btype == 6 and blen > 32 and blen <= 20 * 1024 * 1024 and meta.pic == "" then
+            local d
+            pcall(function() d = f:read(blen) end)
+            if d and #d >= 32 then
+                local ok_p = pcall(function()
+                    local mimeLen = lme_u32be(d, 5)
+                    local descLenPos = 9 + mimeLen
+                    local descLen = lme_u32be(d, descLenPos)
+                    local dataLenPos = descLenPos + 4 + descLen + 16
+                    local imgStart = dataLenPos + 4
+                    local imgLen = lme_u32be(d, dataLenPos)
+                    if imgLen > 0 and imgStart + imgLen - 1 <= #d then
+                        meta.pic = lme_save_cover(d:sub(imgStart, imgStart + imgLen - 1))
+                    end
+                end)
+            end
+            if okc and curPos then pcall(function() f:seek("set", curPos + blen) end) else pcall(function() f:seek("cur", blen) end) end
+        else
+            if okc and curPos then pcall(function() f:seek("set", curPos + blen) end) else pcall(function() f:seek("cur", blen) end) end
+        end
+        if last then break end
+    end
+    if meta.duration <= 0 or meta.duration > 24 * 3600 then meta.duration = lme_flac_scan_duration(f, fileSize, srEst) end
+    return meta
+end
+
+local function lme_mp4_find_child(f, startPos, endPos, targetType)
+    local pos = startPos
+    local guard = 0
+    while pos + 8 <= endPos and guard < 200 do
+        guard = guard + 1
+        local hdr
+        pcall(function() f:seek("set", pos); hdr = f:read(8) end)
+        if not hdr or #hdr < 8 then break end
+        local sz = lme_u32be(hdr, 1)
+        local typ = hdr:sub(5, 8)
+        local hsize = 8
+        if sz == 1 then
+            pcall(function() f:seek("set", pos); hdr = f:read(16) end)
+            if hdr and #hdr == 16 then sz = lme_u64be(hdr, 9); hsize = 16 end
+        elseif sz == 0 then
+            sz = endPos - pos
+        end
+        if sz < hsize or pos + sz > endPos + 16 then break end
+        if typ == targetType then
+            return pos, sz, hsize
+        end
+        pos = pos + sz
+    end
+    return nil
+end
+
+local function lme_mp4_ilst_item(f, itemPos, itemSz, itemHdrSize)
+    local dPos, dSz, dHsz = lme_mp4_find_child(f, itemPos + itemHdrSize, itemPos + itemSz, "data")
+    if not dPos then return nil end
+    local contentStart = dPos + dHsz + 8
+    local contentLen = dSz - (dHsz + 8)
+    if contentLen <= 0 or contentLen > 16 * 1024 * 1024 then return nil end
+    local data
+    pcall(function() f:seek("set", contentStart); data = f:read(contentLen) end)
+    return data
+end
+
+local function lme_mp4_parse_meta_container(f, metaStart, metaEnd, metaHsize, out, depth)
+    local pos = metaStart + metaHsize + 4 -- meta 是 FullBox，多 4 字节 version/flags
+    local guard = 0
+    while pos + 8 <= metaEnd and guard < 100 do
+        guard = guard + 1
+        local hdr
+        pcall(function() f:seek("set", pos); hdr = f:read(8) end)
+        if not hdr or #hdr < 8 then break end
+        local sz = lme_u32be(hdr, 1)
+        local typ = hdr:sub(5, 8)
+        local hsize = 8
+        if sz == 1 then
+            pcall(function() f:seek("set", pos); hdr = f:read(16) end)
+            if hdr and #hdr == 16 then sz = lme_u64be(hdr, 9); hsize = 16 end
+        elseif sz == 0 then sz = metaEnd - pos end
+        if sz < hsize or pos + sz > metaEnd + 16 then break end
+
+        if typ == "ilst" then
+            local ip = pos + hsize
+            local g2 = 0
+            while ip + 8 <= pos + sz and g2 < 100 do
+                g2 = g2 + 1
+                local ih
+                pcall(function() f:seek("set", ip); ih = f:read(8) end)
+                if not ih or #ih < 8 then break end
+                local isz = lme_u32be(ih, 1)
+                local ityp = ih:sub(5, 8)
+                local ihsize = 8
+                if isz == 1 then
+                    pcall(function() f:seek("set", ip); ih = f:read(16) end)
+                    if ih and #ih == 16 then isz = lme_u64be(ih, 9); ihsize = 16 end
+                elseif isz == 0 then isz = pos + sz - ip end
+                if isz < ihsize then break end
+                if ityp == "\169nam" and out.title == "" then
+                    local d = lme_mp4_ilst_item(f, ip, isz, ihsize)
+                    if d then out.title = M.trim(d:gsub(LME_Z, "")) end
+                elseif (ityp == "\169ART" or ityp == "aART") and out.artist == "" then
+                    local d = lme_mp4_ilst_item(f, ip, isz, ihsize)
+                    if d then out.artist = M.trim(d:gsub(LME_Z, "")) end
+                elseif ityp == "\169alb" and out.album == "" then
+                    local d = lme_mp4_ilst_item(f, ip, isz, ihsize)
+                    if d then out.album = M.trim(d:gsub(LME_Z, "")) end
+                elseif ityp == "covr" and out.pic == "" then
+                    local d = lme_mp4_ilst_item(f, ip, isz, ihsize)
+                    if d then out.pic = lme_save_cover(d) end
+                end
+                ip = ip + isz
+            end
+        end
+        pos = pos + sz
+    end
+end
+
+local function lme_mp4_walk(f, startPos, endPos, depth, out)
+    if depth > 8 then return end
+    local pos = startPos
+    local guard = 0
+    while pos + 8 <= endPos and guard < 200 do
+        guard = guard + 1
+        local hdr
+        pcall(function() f:seek("set", pos); hdr = f:read(8) end)
+        if not hdr or #hdr < 8 then break end
+        local sz = lme_u32be(hdr, 1)
+        local typ = hdr:sub(5, 8)
+        local hsize = 8
+        if sz == 1 then
+            pcall(function() f:seek("set", pos); hdr = f:read(16) end)
+            if hdr and #hdr == 16 then sz = lme_u64be(hdr, 9); hsize = 16 end
+        elseif sz == 0 then
+            sz = endPos - pos
+        end
+        if sz < hsize or pos + sz > endPos + 16 then break end
+
+        if typ == "mvhd" and out.duration == 0 then
+            local p
+            pcall(function() f:seek("set", pos + hsize); p = f:read(32) end)
+            if p and #p >= 20 then
+                local ver = p:byte(1)
+                if ver == 1 and #p >= 32 then
+                    local ts = lme_u32be(p, 21)
+                    local dur = lme_u64be(p, 25)
+                    if ts > 0 and dur > 0 and dur / ts < 24 * 3600 then out.duration = math.floor(dur / ts) end
+                else
+                    local ts = lme_u32be(p, 13)
+                    local dur = lme_u32be(p, 17)
+                    if ts > 0 and dur > 0 and dur / ts < 24 * 3600 then out.duration = math.floor(dur / ts) end
+                end
+            end
+        elseif typ == "moov" or typ == "udta" then
+            lme_mp4_walk(f, pos + hsize, pos + sz, depth + 1, out)
+        elseif typ == "meta" then
+            lme_mp4_parse_meta_container(f, pos, pos + sz, hsize, out, depth + 1)
+        elseif typ == "ilst" then
+            -- 有些文件 ilst 直接位于 udta 下（无 meta 包裹）
+            local fakeOut = out
+            local posIL = pos + hsize
+            local g2 = 0
+            while posIL + 8 <= pos + sz and g2 < 100 do
+                g2 = g2 + 1
+                local ih
+                pcall(function() f:seek("set", posIL); ih = f:read(8) end)
+                if not ih or #ih < 8 then break end
+                local isz = lme_u32be(ih, 1)
+                local ityp = ih:sub(5, 8)
+                local ihsize = 8
+                if isz == 1 then
+                    pcall(function() f:seek("set", posIL); ih = f:read(16) end)
+                    if ih and #ih == 16 then isz = lme_u64be(ih, 9); ihsize = 16 end
+                elseif isz == 0 then isz = pos + sz - posIL end
+                if isz < ihsize then break end
+                if ityp == "\169nam" and fakeOut.title == "" then
+                    local d = lme_mp4_ilst_item(f, posIL, isz, ihsize)
+                    if d then fakeOut.title = M.trim(d:gsub(LME_Z, "")) end
+                elseif (ityp == "\169ART" or ityp == "aART") and fakeOut.artist == "" then
+                    local d = lme_mp4_ilst_item(f, posIL, isz, ihsize)
+                    if d then fakeOut.artist = M.trim(d:gsub(LME_Z, "")) end
+                elseif ityp == "\169alb" and fakeOut.album == "" then
+                    local d = lme_mp4_ilst_item(f, posIL, isz, ihsize)
+                    if d then fakeOut.album = M.trim(d:gsub(LME_Z, "")) end
+                elseif ityp == "covr" and fakeOut.pic == "" then
+                    local d = lme_mp4_ilst_item(f, posIL, isz, ihsize)
+                    if d then fakeOut.pic = lme_save_cover(d) end
+                end
+                posIL = posIL + isz
+            end
+        end
+        pos = pos + sz
+    end
+end
+
+local function lme_parse_mp4(f, fileSize)
+    local meta = { title = "", artist = "", album = "", duration = 0, pic = "" }
+    lme_mp4_walk(f, 0, fileSize, 1, meta)
+    return meta
+end
+
+local local_meta_cache = {} -- [full_path] = { size = ..., meta = ... }
+
+local function lme_parse_file_meta(full_path, ext)
+    local meta = { title = "", artist = "", album = "", duration = 0, pic = "" }
+    local f = open_file(full_path, "rb")
+    if not f then return meta, 0 end
+    local fsize = 0
+    pcall(function() fsize = f:seek("end", 0) or 0 end)
+    if type(fsize) ~= "number" or fsize <= 0 then
+        pcall(function() f:seek("set", 0) end)
+        local probe = ""
+        pcall(function() probe = f:read(4194304) or "" end)
+        fsize = #probe
+        if fsize <= 0 then pcall(function() f:close() end); return meta, 0 end
+    end
+    local cached = local_meta_cache[full_path]
+    if cached and cached.size == fsize then
+        pcall(function() f:close() end)
+        return cached.meta, fsize
+    end
+    local ok, m = pcall(function()
+        if ext == "mp3" then return lme_parse_mp3(f, fsize)
+        elseif ext == "flac" then return lme_parse_flac(f, fsize)
+        elseif ext == "m4a" or ext == "mp4" then return lme_parse_mp4(f, fsize)
+        end
+        return { title = "", artist = "", album = "", duration = 0, pic = "" }
+    end)
+    pcall(function() f:close() end)
+    if ok and type(m) == "table" then meta = m end
+    local_meta_cache[full_path] = { size = fsize, meta = meta }
+    return meta, fsize
+end
+
+local function lme_sibling_cover(dirPath, baseName)
+    local cands = {
+        dirPath .. "/" .. baseName .. ".jpg",
+        dirPath .. "/" .. baseName .. ".png",
+        dirPath .. "/" .. baseName .. ".jpeg",
+        dirPath .. "/cover.jpg",
+        dirPath .. "/folder.jpg",
+    }
+    for _, p in ipairs(cands) do
+        local f = open_file(p, "rb")
+        if f then
+            local data
+            pcall(function() data = f:read(3145728) end)
+            pcall(function() f:close() end)
+            if data and #data > 32 then
+                local u = lme_save_cover(data)
+                if u ~= "" then return u end
+            end
+        end
+    end
+    return ""
+end
 local function scan_local_dir(root_dir)
     root_dir = M.trim(root_dir):gsub("[/\\]+$", "")
     if root_dir == "" then return {} end
@@ -1396,14 +2196,33 @@ local function scan_local_dir(root_dir)
                 local full_path = dir_path .. "/" .. name
                 if M.is_audio_path(name) then
                     local uri = M.path_to_file_uri(full_path)
-                    local display_name = name:gsub("%.[^%.]+$", "")
+                    local baseName = name:gsub("%.[^%.]+$", "")
+                    local ext = (name:match("%.([%a%d]+)$") or ""):lower()
+                    local meta = lme_parse_file_meta(full_path, ext) or {}
+                    local fa, fb = nil, nil
+                    local s1, s2 = baseName:match("^(.-)%s*%-%s*(.+)$")
+                    if not s1 then s1, s2 = baseName:match("^(.-)%s*–%s*(.+)$") end
+                    if not s1 then s1, s2 = baseName:match("^(.-)%s*—%s*(.+)$") end
+                    if s1 and s2 and M.trim(s1) ~= "" and M.trim(s2) ~= "" then fa, fb = M.trim(s1), M.trim(s2) end
+                    local artist = M.trim(meta.artist or "")
+                    local title = M.trim(meta.title or "")
+                    local album = M.trim(meta.album or "")
+                    if artist == "" and fa then artist = fa end
+                    local cleanTitle = baseName
+                    if title ~= "" then cleanTitle = title elseif fb then cleanTitle = fb end
+                    local pic = meta.pic or ""
+                    if pic == "" then pic = lme_sibling_cover(dir_path, baseName) or "" end
+                    local dur = math.floor(tonumber(meta.duration) or 0)
                     found[#found + 1] = {
                         id = uri,
-                        name = display_name,
-                        artist = "",
-                        duration = 0,
+                        name = cleanTitle,
+                        artist = artist,
+                        album = album,
+                        duration = dur,
+                        pic = pic,
                         url = uri,
                         file_path = full_path,
+                        orig_name = baseName,
                         source = "local",
                         source_label = "本地",
                         source_name = "本地音乐",
@@ -1430,33 +2249,88 @@ local function scan_local_dir(root_dir)
     return found
 end
 
+local function lme_match_song_kw(f, keyword)
+    local nkw = M.norm(keyword)
+    if nkw == "" then return true end
+    local hay = M.norm((f.name or "") .. " " .. (f.artist or "") .. " " .. (f.album or "") .. " " .. (f.orig_name or ""))
+    if hay:find(nkw, 1, true) then return true end
+    for tok in tostring(keyword or ""):gmatch("[^%s]+") do
+        if not hay:find(M.norm(tok), 1, true) then return false end
+    end
+    return true
+end
+
 local function search_local_all(keyword, dirs)
     local out = {}
-    local nkw = M.norm(keyword)
     local seen_uri = {}
     for _, d in ipairs(dirs or {}) do
         local files = scan_local_dir(d)
         for _, f in ipairs(files) do
-            local nname = M.norm(f.name)
-            if nkw == "" or nname:find(nkw, 1, true) or nkw:find(nname, 1, true) then
-                -- 把关键词各词拆开，要求全部词都在文件名中（提高多词搜索准确度）
-                local all_hit = true
-                if nkw ~= "" and nkw:find(" ", 1, true) == nil then
-                    -- 已是连续串
-                else
-                    for tok in tostring(keyword):gmatch("[^%s]+") do
-                        if not nname:find(M.norm(tok), 1, true) then all_hit = false; break end
-                    end
-                end
-                if (all_hit or nname:find(nkw, 1, true)) and not seen_uri[f.url] then
-                    seen_uri[f.url] = true
-                    out[#out + 1] = f
-                    if #out >= 50 then return out end
-                end
+            if lme_match_song_kw(f, keyword) and not seen_uri[f.url] then
+                seen_uri[f.url] = true
+                out[#out + 1] = f
+                if #out >= 500 then return out end
             end
         end
     end
     return out
+end
+
+-- 聚合本地音乐专辑（按文件内 album 标签分组，支持关键词过滤，按文件名曲序排列）
+function M.list_local_albums(keyword, dirs)
+    local groups = {}
+    local order = {}
+    local seen_uri = {}
+    for _, d in ipairs(dirs or {}) do
+        local files = scan_local_dir(d)
+        for _, f in ipairs(files) do
+            local alb = M.trim(f.album or "")
+            if alb ~= "" and not seen_uri[f.url] then
+                seen_uri[f.url] = true
+                local gk = M.norm(alb)
+                local g = groups[gk]
+                if not g then
+                    g = { name = alb, artist = "", count = 0, pic = f.pic or "", tracks = {}, artistsSeen = {} }
+                    groups[gk] = g
+                    order[#order + 1] = gk
+                end
+                g.tracks[#g.tracks + 1] = f
+                if g.pic == "" and f.pic and f.pic ~= "" then g.pic = f.pic end
+                local ar = M.trim(f.artist or "")
+                if ar ~= "" and not g.artistsSeen[ar] and #g.artistsSeen < 3 then
+                    g.artistsSeen[ar] = true
+                    g.artist = (g.artist == "") and ar or (g.artist .. " / " .. ar)
+                end
+            end
+        end
+    end
+    table.sort(order, function(a, b) return a < b end)
+    local result = {}
+    for _, gk in ipairs(order) do
+        local g = groups[gk]
+        -- 专辑内曲目按原始文件名（通常含 01/02 曲序）排序，其次按歌名
+        table.sort(g.tracks, function(a, b)
+            local na = tostring(a.orig_name or a.name or "")
+            local nb = tostring(b.orig_name or b.name or "")
+            if na == nb then return tostring(a.name) < tostring(b.name) end
+            return na < nb
+        end)
+        local keep = (M.trim(keyword or "") == "")
+        if not keep then
+            local ahay = M.norm(g.name .. " " .. g.artist)
+            local nkw = M.norm(keyword)
+            if ahay:find(nkw, 1, true) then keep = true end
+            if not keep then
+                for _, tr in ipairs(g.tracks) do
+                    if lme_match_song_kw(tr, keyword) then keep = true; break end
+                end
+            end
+        end
+        if keep then
+            result[#result + 1] = { name = g.name, artist = g.artist, pic = g.pic, tracks = g.tracks }
+        end
+    end
+    return result
 end
 
 --------------------------------------------------------------------
@@ -1979,47 +2853,105 @@ local function local_lrc_for_uri(uri)
     return data
 end
 
-local function score_lyric_cand(c, title, artist, dur_sec)
-    local ct = M.norm(c.name or "")
-    local nt = M.norm(title)
-    if ct == "" or nt == "" then return -999 end
-    local score = 0
-    if ct == nt then score = score + 100 end
-    local c_strip = M.norm(M.trim((c.name or ""):gsub("%b()", ""):gsub("%b（）", "")))
-    local t_strip = M.norm(M.trim((title or ""):gsub("%b()", ""):gsub("%b（）", "")))
-    if c_strip ~= "" and c_strip == t_strip and score < 85 then score = score + 85 end
-    if score == 0 and (ct:find(nt, 1, true) or nt:find(ct, 1, true)) then score = score + 40 end
-
-    if artist and artist ~= "" then
-        local na = M.norm(artist:match("^[^/&]+") or artist)
-        local ca = M.norm(c.artist or "")
-        if ca ~= "" and na ~= "" then
-            if ca == na then score = score + 50
-            elseif ca:find(na, 1, true) or na:find(ca, 1, true) then score = score + 35 end
+function M.strip_parens(t)
+    -- 纯字节位置删除英文 ( ) 与中文全角 （ ） 内容，避免 Lua 模式按单字节拆 UTF-8 汉字
+    local s = tostring(t or "")
+    local function del_pair(str, open_s, close_s)
+        local out, pos = {}, 1
+        while true do
+            local a = str:find(open_s, pos, true)
+            if not a then out[#out + 1] = str:sub(pos); break end
+            local b = str:find(close_s, a + #open_s, true)
+            if not b then out[#out + 1] = str:sub(pos); break end
+            out[#out + 1] = str:sub(pos, a - 1)
+            pos = b + #close_s
         end
-    else
-        score = score + 10
+        return table.concat(out)
+    end
+    s = del_pair(s, "(", ")")
+    s = del_pair(s, "（", "）")
+    return s
+end
+
+local function norm_title_strip(t)
+    return M.norm(M.strip_parens(t))
+end
+
+local function title_match_strict(cname, title)
+    local ct = M.norm(cname or "")
+    local nt = M.norm(title or "")
+    if ct == "" or nt == "" then return false end
+    if ct == nt then return true end
+    local cs = norm_title_strip(cname)
+    local ts = norm_title_strip(title)
+    if cs ~= "" and ts ~= "" and cs == ts then return true end
+    -- 互为子串时必须长度比例足够接近（>=0.65），防止 "tomorrow" 匹配到 "see you tomorrow"
+    if ct:find(nt, 1, true) or nt:find(ct, 1, true) then
+        local a = #ct < #nt and #ct or #nt
+        local b = #ct > #nt and #ct or #nt
+        if b > 0 and a / b >= 0.65 then return true end
+    end
+    return false
+end
+
+local function split_artist_set(a)
+    local set = {}
+    local norm = tostring(a or ""):lower()
+    for part in norm:gmatch("[^/&;、,，]+") do
+        part = M.trim(part):gsub("%s+", "")
+        if part ~= "" then set[part] = true end
+    end
+    return set
+end
+
+local function artist_match_strict(c_artist, artist)
+    if not artist or M.trim(artist) == "" then return true end -- 未提供歌手时不强求
+    if not c_artist or M.trim(c_artist) == "" then return false end
+    local a_set = split_artist_set(artist)
+    local ca = M.norm(c_artist)
+    for name, _ in pairs(a_set) do
+        local cn = M.norm(name)
+        if cn ~= "" and ca ~= "" and (ca:find(cn, 1, true) or cn:find(ca, 1, true)) then return true end
+    end
+    -- 组合歌手直接整体包含判断兜底（如 "沙一汀EL/周翊然" 对 "周翊然"）
+    local whole_a = M.norm(artist)
+    if ca ~= "" and (whole_a:find(ca, 1, true) or ca:find(whole_a, 1, true)) then return true end
+    return false
+end
+
+local function score_lyric_cand(c, title, artist, dur_sec)
+    -- 硬约束1：歌名必须匹配
+    if not title_match_strict(c.name, title) then return -999 end
+    -- 硬约束2：调用方提供了歌手时，候选歌手必须沾边（杜绝《我们》拿到别的歌手的同名歌词）
+    local has_artist = artist and M.trim(artist) ~= ""
+    local artist_ok = (not has_artist) or artist_match_strict(c.artist, artist)
+    local ct = M.norm(c.name or "")
+    local cs0 = norm_title_strip(c.name)
+    local score = (ct == M.norm(title) or cs0 == norm_title_strip(title)) and 100 or 94
+    if artist_ok and has_artist then
+        score = score + 35
     end
 
     local cd = tonumber(c.duration) or 0
     local td = tonumber(dur_sec) or 0
+    if cd > 2000 and td > 0 and td < 2000 then cd = math.floor(cd / 1000) end
     if cd > 0 and td > 0 then
         local diff = math.abs(cd - td)
         if diff <= 3 then score = score + 25
         elseif diff <= 12 then score = score + 12
-        elseif diff > 35 then score = score - 35 end
+        elseif diff > 40 then score = score - 45 end
     end
+    if not artist_ok then score = score - 120 end
     return score
 end
 
 local function best_lyric_cands(list, title, artist, dur_sec, top_n)
     if type(list) ~= "table" or #list == 0 then return {} end
     local scored = {}
-    for i = 1, math.min(#list, 10) do
-        local sc = score_lyric_cand(list[i], title, artist, dur_sec) + (10 - i) * 0.5
-        if sc >= 50 then scored[#scored + 1] = { sc = sc, item = list[i] } end
-    end
-    table.sort(scored, function(a, b) return a.sc > b.sc end)
+    for i = 1, math.min(#list, 12) do
+        local sc = score_lyric_cand(list[i], title, artist, dur_sec) + (12 - i) * 0.4
+        if sc >= 95 then scored[#scored + 1] = { sc = sc, item = list[i] } end
+    end    table.sort(scored, function(a, b) return a.sc > b.sc end)
     local out = {}
     for i = 1, math.min(top_n or 3, #scored) do
         out[#out + 1] = scored[i].item
@@ -2042,12 +2974,13 @@ function M.get_lyric_multi(info, conf)
         if info_src == "netease" then
             local lrc = ne_lyric_by_id(info_sid)
             if lrc and #M.trim(lrc) > 0 then
-                return lrc, "网易云音乐（精准匹配当前播放曲目）", "netease"
+                return lrc, "网易云音乐（精准匹配当前播放曲目）", "netease", tostring(info_sid), title
             end
         elseif info_src == "kuwo" then
             local lrc = kw_lyric_by_id(info_sid)
+            if lrc and (lrc:find("AI语音识别") or lrc:find("智能语音识别") or lrc:find("字幕由AI")) then lrc = nil end
             if lrc and #M.trim(lrc) > 0 then
-                return lrc, "酷我音乐（精准匹配当前播放曲目）", "kuwo"
+                return lrc, "酷我音乐（精准匹配当前播放曲目）", "kuwo", nil, title
             end
         end
     end
@@ -2067,12 +3000,13 @@ function M.get_lyric_multi(info, conf)
         if np.source == "netease" and np.id and tostring(np.id) ~= "" then
             local lrc = ne_lyric_by_id(np.id)
             if lrc and #M.trim(lrc) > 0 then
-                return lrc, "网易云音乐（精准匹配曲目 ID）", "netease"
+                return lrc, "网易云音乐（精准匹配曲目 ID）", "netease", tostring(np.id), title
             end
         elseif np.source == "kuwo" and np.id and tostring(np.id) ~= "" then
             local lrc = kw_lyric_by_id(np.id)
+            if lrc and (lrc:find("AI语音识别") or lrc:find("智能语音识别") or lrc:find("字幕由AI")) then lrc = nil end
             if lrc and #M.trim(lrc) > 0 then
-                return lrc, "酷我音乐（精准匹配曲目 ID）", "kuwo"
+                return lrc, "酷我音乐（精准匹配曲目 ID）", "kuwo", nil, title
             end
         end
     end
@@ -2080,37 +3014,41 @@ function M.get_lyric_multi(info, conf)
     -- 1) 本地同名 .lrc 文件优先
     local local_lrc = local_lrc_for_uri(uri)
     if local_lrc and #M.trim(local_lrc) > 0 then
-        return local_lrc, "本地 LRC 文件", "local"
+        return local_lrc, "本地 LRC 文件", "local", nil, title
     end
 
+    local main_artist = (artist ~= "" and (artist:match("^[^/;、]+") or artist) or "")
+    main_artist = M.trim(main_artist)
     local keyword = title
-    if artist ~= "" then keyword = title .. " " .. artist end
+    if main_artist ~= "" then keyword = title .. " " .. main_artist end
 
     local order = conf.lyric_sources or { "netease", "qq", "kugou", "kuwo" }
-    for _, src in ipairs(order) do
-        if src == "netease" then
-            local songs = ne_search(keyword, 8)
+    local kw_rounds = { title }
+    if main_artist ~= "" then kw_rounds[#kw_rounds + 1] = title .. " " .. main_artist end
+    for _, kw in ipairs(kw_rounds) do
+      for _, src in ipairs(order) do        if src == "netease" then
+            local songs = ne_search(kw, 8)
             local picks = best_lyric_cands(songs, title, artist, dur_sec, 3)
             for _, pick in ipairs(picks) do
                 local lrc = ne_lyric_by_id(pick.id)
                 if lrc and #M.trim(lrc) > 0 then
-                    return lrc, "网易云音乐（" .. pick.name .. " - " .. pick.artist .. "）", "netease"
+                    return lrc, "网易云音乐（" .. pick.name .. " - " .. pick.artist .. "）", "netease", tostring(pick.id), pick.name
                 end
             end
         elseif src == "qq" then
-            local songs = qq_search(keyword, 8)
+            local songs = qq_search(kw, 8)
             local picks = best_lyric_cands(songs, title, artist, dur_sec, 2)
             for _, pick in ipairs(picks) do
                 local lrc = qq_lyric(pick)
                 if lrc and #M.trim(lrc) > 0 then
-                    return lrc, "QQ 音乐（" .. pick.name .. " - " .. pick.artist .. "）", "qq"
+                    return lrc, "QQ 音乐（" .. pick.name .. " - " .. pick.artist .. "）", "qq", nil, pick.name
                 end
             end
         elseif src == "kugou" then
             -- 酷狗歌词搜索接口按歌名检索最准（带“歌名 空格 歌手”会返回空列表），歌手在本地打分筛选
             local cands = kg_lyric_search(title, dur_sec)
-            if (not cands or #cands == 0) and keyword ~= title then
-                cands = kg_lyric_search(keyword, dur_sec)
+            if (not cands or #cands == 0) and kw ~= title then
+                cands = kg_lyric_search(kw, dur_sec)
             end
             if cands and #cands > 0 then
                 local norm_cands = {}
@@ -2125,20 +3063,22 @@ function M.get_lyric_multi(info, conf)
                 for _, pick in ipairs(picks) do
                     local lrc = kg_lyric_download(pick.id, pick.accesskey)
                     if lrc and #M.trim(lrc) > 0 then
-                        return lrc, "酷狗音乐（" .. pick.name .. " - " .. pick.artist .. "）", "kugou"
+                        return lrc, "酷狗音乐（" .. pick.name .. " - " .. pick.artist .. "）", "kugou", nil, pick.name
                     end
                 end
             end
         elseif src == "kuwo" then
-            local list = kw_search(keyword, 8)
+            local list = kw_search(kw, 8)
             local picks = best_lyric_cands(list, title, artist, dur_sec, 4)
             for _, pick in ipairs(picks) do
                 local lrc = kw_lyric_by_id(pick.id)
+                if lrc and (lrc:find("AI语音识别") or lrc:find("智能语音识别") or lrc:find("字幕由AI")) then lrc = nil end
                 if lrc and #M.trim(lrc) > 0 then
-                    return lrc, "酷我音乐（" .. pick.name .. " - " .. pick.artist .. "）", "kuwo"
+                    return lrc, "酷我音乐（" .. pick.name .. " - " .. pick.artist .. "）", "kuwo", nil, pick.name
                 end
             end
         end
+      end
     end
     return nil, "未找到歌词", nil
 end
@@ -2323,6 +3263,14 @@ end
 
 -- 把歌曲封面下载/复用为本地 JPG 文件，返回 file:/// URI 供 VLC 原生播放列表图标与主窗口封面显示
 function M.local_cover_uri_for_song(song, allow_search_fill)
+    if type(song) == 'table' and type(song.pic) == 'string' then
+        local cf = song.pic:match('^api%.json%?action=cover_img&name=(cov_[%d_%.]+%.[%a]+)$')
+        if cf then
+            local lp = vlc.config.configdir() .. '/lua/http/music/cover_cache/' .. cf
+            local lf = open_file(lp, 'rb')
+            if lf then lf:close(); return M.path_to_file_uri(lp) end
+        end
+    end
     local pic = nil
     if type(song) == "table" and song.pic and song.pic ~= "" then
         pic = M.https_url(song.pic)
@@ -2360,33 +3308,101 @@ function M.local_cover_uri_for_song(song, allow_search_fill)
 end
 
 -- 解析 LRC 文本为按时间排序的行数组 {{t=秒, text=内容}, ...}
+local LRC_CREDIT_LABELS = {
+    ["作词"]=true, ["词"]=true, ["作曲"]=true, ["曲"]=true, ["作词lyricist"]=true, ["作曲composer"]=true,
+    ["曲composer"]=true, ["词lyricist"]=true, ["lyricist"]=true, ["composer"]=true, ["编曲"]=true, ["编曲arranger"]=true,
+    ["制作人"]=true, ["制作"]=true, ["监制"]=true, ["录音"]=true, ["录音师"]=true, ["录音棚"]=true, ["混音"]=true,
+    ["混音师"]=true, ["母带"]=true, ["母带处理"]=true, ["混音母带"]=true, ["混音母带处理"]=true, ["和声"]=true,
+    ["和声编写"]=true, ["和声/音频编辑"]=true, ["音频编辑"]=true, ["吉他"]=true, ["吉他手"]=true, ["贝斯"]=true,
+    ["键盘"]=true, ["鼓"]=true, ["鼓手"]=true, ["弦乐"]=true, ["弦乐编写"]=true, ["弦乐监制"]=true, ["钢琴"]=true,
+    ["统筹"]=true, ["企划"]=true, ["出品"]=true, ["出品人"]=true, ["发行"]=true, ["宣传"]=true, ["版权"]=true,
+    ["op"]=true, ["sp"]=true, ["OP"]=true, ["SP"]=true, ["op/sp"]=true, ["OP/SP"]=true, ["配唱制作人"]=true,
+    ["人声编辑"]=true, ["人声录音师"]=true, ["录音室"]=true, ["制作公司"]=true, ["艺人统筹"]=true, ["音乐制作"]=true,
+    ["混音助理"]=true, ["制作统筹"]=true, ["项目统筹"]=true, ["营销推广"]=true, ["封面设计"]=true, ["视觉设计"]=true,
+}
+local function is_lrc_credit_line(txt)
+    -- 用纯字符串 find 定位冒号（避免 Lua 字符集按字节拆解全角冒号导致误判）
+    local p1 = txt:find(":", 1, true)
+    local p2 = txt:find("：", 1, true)
+    local pos, clen = nil, 1
+    if p1 and (not p2 or p1 < p2) then pos, clen = p1, 1
+    elseif p2 then pos, clen = p2, 3 end
+    if not pos then return false, false end
+    local label = M.trim(txt:sub(1, pos - 1))
+    local val = M.trim(txt:sub(pos + clen))
+    if label == "" or #label > 40 or val == "" then return false, false end
+    local key = label:gsub("%s+", "")
+    local direct = LRC_CREDIT_LABELS[label] or LRC_CREDIT_LABELS[key] or LRC_CREDIT_LABELS[key:lower()]
+    if not direct and #label <= 40 and not label:find("%s") then
+        local norm = label:gsub("、", "/"):gsub("&", "/")
+        local all, cnt = true, 0
+        for part in norm:gmatch("[^/]+") do
+            if part ~= "" then
+                cnt = cnt + 1
+                if not (LRC_CREDIT_LABELS[part] or LRC_CREDIT_LABELS[part:lower()]) then all = false; break end
+            end
+        end
+        if all and cnt >= 1 then direct = true end
+    end
+    if direct then
+        local is_word_composer = (key == "作词" or key == "词" or key == "作曲" or key == "曲" or key == "詞" or key == "作曲")
+        return true, is_word_composer
+    end
+    return false, false
+end
+
 function M.parse_lrc(text)
-    local out = {}
-    if type(text) ~= "string" or text == "" then return out end
+    local raw_lines = {}
+    if type(text) ~= "string" or text == "" then return raw_lines end
+    local ci_txt, ci_comp = nil, nil
     for line in (text .. "\n"):gmatch("(.-)\r?\n") do
         local tags = {}
         local rest = line
         while true do
             local mm, ss, cc, after = rest:match("^%s*%[(%d+):(%d+)[:%.](%d+)%](.*)$")
             if not mm then break end
-            local frac = cc
-            if #frac == 2 then frac = tonumber(frac) / 100
-            else frac = tonumber(frac) end
-            local t = tonumber(mm) * 60 + tonumber(ss) + (tonumber(frac) or 0)
+            -- 小数位按位数归一化：1位=/10，2位=/100，3位毫秒=/1000，杜绝把毫秒当整秒导致时间轴爆炸
+            local frac = (tonumber(cc) or 0) / (10 ^ #cc)
+            local t = tonumber(mm) * 60 + tonumber(ss) + frac
             tags[#tags + 1] = t
             rest = after
         end
         local txt = M.trim(rest)
-        if #tags > 0 then
-            for _, t in ipairs(tags) do
-                out[#out + 1] = { t = math.floor(t * 100 + 0.5) / 100, text = txt }
+        if #tags > 0 and txt ~= "" then
+            local is_c, is_wc = is_lrc_credit_line(txt)
+            if is_c then
+                local p1 = txt:find(":", 1, true)
+                local p2 = txt:find("：", 1, true)
+                local pos, clen = nil, 1
+                if p1 and (not p2 or p1 < p2) then pos, clen = p1, 1
+                elseif p2 then pos, clen = p2, 3 end
+                local val = pos and M.trim(txt:sub(pos + clen)) or ""
+                if is_wc and val ~= "" then
+                    local lb = pos and txt:sub(1, pos - 1) or ""
+                    if lb:find("曲") and not lb:find("词") then
+                        if not ci_comp then ci_comp = val end
+                    elseif lb:find("词") then
+                        if not ci_txt then ci_txt = val end
+                    end
+                end
+            else
+                for _, t in ipairs(tags) do
+                    raw_lines[#raw_lines + 1] = { t = math.floor(t * 100 + 0.5) / 100, text = txt }
+                end
             end
         end
     end
-    table.sort(out, function(a, b) return a.t < b.t end)
+    table.sort(raw_lines, function(a, b) return a.t < b.t end)
+    local out = {}
+    if ci_txt or ci_comp then
+        local parts = {}
+        if ci_txt then parts[#parts + 1] = "作词 : " .. ci_txt end
+        if ci_comp then parts[#parts + 1] = "作曲 : " .. ci_comp end
+        out[#out + 1] = { t = 0, text = table.concat(parts, "  ·  "), is_credit = true }
+    end
+    for _, r in ipairs(raw_lines) do out[#out + 1] = r end
     return out
 end
-
 -- 统一格式化歌曲为前端轻量结构（去掉 raw 大对象，避免响应过大）
 function M.song_brief(s)
     if type(s) ~= "table" then return nil end

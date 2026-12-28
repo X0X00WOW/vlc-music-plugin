@@ -119,7 +119,7 @@ local function get_queue()
         for _, item in ipairs(nodes or {}) do
             if item.children and #item.children > 0 then
                 walk(item.children)
-            elseif not (item.flags and item.flags.disabled) then
+            elseif not (item.flags and item.flags.disabled) and item.path ~= nil and tostring(item.path) ~= "" then
                 local id = tonumber(item.id) or 0
                 local path = tostring(item.path or "")
                 local title, artist, local_art = "", "", ""
@@ -397,6 +397,14 @@ local function get_state()
         st.source = cur.source
         if cur.has_local_art then st.has_art = true end
         if st.length <= 0 and cur.duration > 0 then st.length = cur.duration end
+    end
+    -- VLC 原生「上一首/下一首」或播放列表切歌时，同步刷新插件当前曲目记录，避免歌词/收藏等取到旧歌
+    if cur and (cur.name or "") ~= "" then
+        local npkey = tostring(cur.sid or "") .. "|" .. tostring(cur.name or "") .. "|" .. tostring(cur.uri or "")
+        if npkey ~= _G.__np_sync_key then
+            _G.__np_sync_key = npkey
+            pcall(L.save_now_playing, { url = cur.uri, name = cur.name, title = cur.name, artist = cur.artist, source = cur.source or "", id = cur.sid })
+        end
     end
     st.has_art = false
     pcall(function()
@@ -739,16 +747,35 @@ function M.handle(req)
         if st.title and st.title ~= "" then info.title = st.title end
         if st.artist and st.artist ~= "" then info.artist = st.artist end
         if st.length and tonumber(st.length) and tonumber(st.length) > 0 then info.duration_sec = st.length end
-        if st.sid then info.sid = st.sid end
-        if st.source and st.source ~= "" then info.source = st.source end
+        info.sid = st.sid
+        info.source = (st.source and st.source ~= "") and st.source or ""
         local ok_i, item = pcall(vlc.input.item)
         if ok_i and item then pcall(function() info.uri = vlc.strings.make_path(item.uri or "") end) end
-        local lrc, src_desc = L.get_lyric_multi(info)
-        if lrc and #L.trim(lrc) > 0 then
-            local lines = L.parse_lrc(lrc)
-            return { ok = true, lines = lines, source = src_desc or "在线歌词", raw = lrc }
+        local function build_lyric_payload(info)
+            local lrc, src_desc, src_key, ne_id, matched_title = L.get_lyric_multi(info)
+            if lrc and #L.trim(lrc) > 0 then
+                local cur_t = L.norm(L.strip_parens(info.title))
+                local mt_t = L.norm(L.strip_parens(matched_title or ""))
+                local full_cur = L.norm(info.title or "")
+                local full_mt = L.norm(matched_title or "")
+                if matched_title and cur_t ~= "" and mt_t ~= "" and cur_t ~= mt_t and full_cur ~= full_mt then
+                    return { ok = false, msg = "已拦截不匹配歌词（源返回了《" .. tostring(matched_title) .. "》），请点「换源」重试", lines = {}, rejected = true }
+                end
+                local lines = L.parse_lrc(lrc)
+                local isWordByWord = false
+                if ne_id and tostring(ne_id) ~= "" then
+                    local ok_y, yrc = pcall(L.ne_yrc_lines, tostring(ne_id))
+                    if ok_y and yrc and #yrc > 0 then
+                        lines = yrc
+                        isWordByWord = true
+                        src_desc = (src_desc or "网易云音乐") .. " · 逐字歌词"
+                    end
+                end
+                return { ok = true, lines = lines, source = src_desc or "在线歌词", raw = lrc, word_by_word = isWordByWord, matched_title = matched_title }
+            end
+            return { ok = false, msg = src_desc or "未找到歌词", lines = {} }
         end
-        return { ok = false, msg = src_desc or "未找到歌词", lines = {} }
+        return build_lyric_payload(info)
 
     elseif act == "alt" then
         local song = decode_json_param(req.song)
@@ -974,7 +1001,21 @@ function M.handle(req)
         local brief = {}
         for i, s in ipairs(list or {}) do brief[i] = L.song_brief(s) end
         ctx_save("local", brief)
-        return { ok = true, results = brief, count = #brief, local_dirs = conf.local_dirs or {}, extra_songs = conf.extra_songs or {} }
+        local albums = {}
+        if type(L.list_local_albums) == "function" then
+            local ok_a, als = pcall(L.list_local_albums, kw, conf.local_dirs or {})
+            if ok_a and type(als) == "table" then
+                for i, a in ipairs(als) do
+                    if i > 60 then break end
+                    local tbrief = {}
+                    for j, ts in ipairs(a.tracks or {}) do tbrief[j] = L.song_brief(ts) end
+                    local ckey = "local_album_" .. tostring(i)
+                    ctx_save(ckey, tbrief)
+                    albums[#albums + 1] = { key = ckey, name = a.name, artist = a.artist, count = #tbrief, pic = a.pic or "", tracks = tbrief }
+                end
+            end
+        end
+        return { ok = true, results = brief, count = #brief, albums = albums, album_count = #albums, local_dirs = conf.local_dirs or {}, extra_songs = conf.extra_songs or {} }
     end
 
     return { ok = false, msg = "未知的操作：" .. tostring(act) }
