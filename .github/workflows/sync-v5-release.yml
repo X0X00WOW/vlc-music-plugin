@@ -1,4 +1,4 @@
-name: Sync v5.0.0 Release
+name: Cleanup one-off sync files
 
 on:
   push:
@@ -10,104 +10,25 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: sync-v5-release
-  cancel-in-progress: false
-
 jobs:
-  sync:
+  clean:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Download and verify payload
-        env:
-          PAYLOAD_URL: https://aka.doubaocdn.com/s/xlYvN8tvmm
-          PAYLOAD_SHA256: 2635c8ab360f9e438f98552ff28b6340e101880d454832dee60365ad5a8794bc
+      - name: Remove temporary payload files and self-delete workflow
         run: |
-          curl -fL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 -A "Mozilla/5.0" -o payload.zip "$PAYLOAD_URL"
-          echo "$PAYLOAD_SHA256  payload.zip" | sha256sum -c -
-          python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("payload.zip") as zf:
-              zf.extractall("_payload")
-          print("payload extracted OK")
-          PY
-
-      - name: Sync repository tree to v5.0.0 layout
-        run: |
-          python3 - <<'PY'
-          import os, shutil
-          src = os.path.abspath("_payload/repo_files")
-          dst = os.getcwd()
-          for f in ["music_player.html", "netease_api.lua", "netease_lib.lua", "netease_player.lua"]:
-              p = os.path.join(dst, f)
-              if os.path.isfile(p):
-                  os.remove(p)
-                  print("removed legacy root file:", f)
-          dst_client = os.path.join(dst, "client")
-          if os.path.isdir(dst_client):
-              shutil.rmtree(dst_client)
-          for root, dirs, files in os.walk(src):
-              rel = os.path.relpath(root, src)
-              for fn in files:
-                  s = os.path.join(root, fn)
-                  d = os.path.join(dst, fn) if rel == "." else os.path.join(dst, rel, fn)
-                  os.makedirs(os.path.dirname(d), exist_ok=True)
-                  shutil.copy2(s, d)
-          assert os.path.isfile(os.path.join(dst, "music", "index.html"))
-          assert os.path.isfile(os.path.join(dst, "music", "api.json"))
-          assert os.path.isfile(os.path.join(dst, "modules", "netease_api.lua"))
-          assert os.path.isfile(os.path.join(dst, "client", "MusicScreen.exe"))
-          assert os.path.isfile(os.path.join(dst, "client", "neural_tts_server.py"))
-          assert os.path.isfile(os.path.join(dst, ".github", "workflows", "sync-v5-release.yml"))
-          html = open(os.path.join(dst, "music", "index.html"), encoding="utf-8").read()
-          assert 'id="btn-home-new-refresh"' in html
-          assert 'home_new_refresh' in open(os.path.join(dst, "modules", "netease_api.lua"), encoding="utf-8").read()
-          print("repo tree sync verified OK")
-          PY
+          rm -rf payload.zip _payload .github/workflows/sync-v5-release.yml
+          rmdir .github/workflows 2>/dev/null || true
+          rmdir .github 2>/dev/null || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "feat: v5.0.0 VLC一体内嵌生命周期 + 推荐新歌刷新 + 窄屏自适应 + 缩放v4"
+            git commit -m "chore: clean temporary sync payload and one-off workflow"
             git push origin HEAD:main
           fi
-
-      - name: Publish Release v5.0.0 and one-click assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p _assets
-          cp _payload/release_assets/VLC-Music-Plugin.zip _assets/VLC-Music-Plugin.zip
-          cp _payload/release_assets/VLC-Music-Plugin.zip _assets/VLC-Music-Plugin-v5.0.0.zip
-          cp _payload/release_assets/install-auto.cmd _assets/install-auto.cmd
-          cp _payload/release_assets/uninstall.cmd _assets/uninstall.cmd
-          cat > _assets/notes.md <<'MD'
-          ## 音乐聚合播放器 v5.0.0（原版 VLC 一体内嵌 · 推荐新歌刷新 · 窄屏自适应）
-
-          ### 一键使用（任选其一）
-          - **单文件联网自动装（推荐）**：下载本页资产 `install-auto.cmd`（一键自动安装）双击运行，自动拉取最新 `main` 完整包并完成全部配置。
-          - **离线完整包**：下载 `VLC-Music-Plugin.zip`（或 `VLC-Music-Plugin-v5.0.0.zip`），右键「全部解压缩」后双击文件夹内的 `一键安装VLC音乐插件.cmd`。
-          - **一键卸载**：下载 `uninstall.cmd`（或包内 `一键卸载VLC音乐插件.cmd`）双击即可清理还原配置（保留收藏、自定义音源与快捷键）。
-
-          ### 本版重点更新
-          1. **原版 VLC 一体内嵌 + 一体生命周期**：双击原版 VLC 图标自动内嵌进入，无桌面快捷方式、无独立任务栏窗口；收起仅藏当前会话（音乐照放），关闭 VLC 时 `MusicScreen.exe` 与全部 WebView2 子进程同步彻底退出。
-          2. **「推荐新歌」刷新按钮**：首页「推荐新歌」右上角新增「刷新」，一键换一批新歌（自动排除当前批次），点卡片与「播放全部」严格对应新列表；405px 极窄窗口自动 2 列排版不裁切。
-          3. **缩放与性能 v4**：拖拽外框即时跟随、内层合并推送不积压，拖拽时自动关毛玻璃与动画；背景纯静止柔光，隐藏时暂停渲染。
-          4. **彩蛋与问候规则**：仅左上角红色音符 Logo 触发彩蛋（第 3 下播报神经音色文案，无提醒气泡）；「晚上好」问候与节日倒数按日期实时更新；世界时钟去掉「+」、精确到秒并记住自选城市。
-
-          > 从旧版升级后若「视图」菜单项尚未刷新，在 VLC 点一次「工具 → 插件和扩展 → 重新加载扩展」即可（音乐不中断）。
-          MD
-          gh release delete v5.0.0 --repo X0X00WOW/vlc-music-plugin --yes --cleanup-tag || true
-          gh release create v5.0.0 _assets/install-auto.cmd _assets/uninstall.cmd _assets/VLC-Music-Plugin.zip _assets/VLC-Music-Plugin-v5.0.0.zip \
-            --repo X0X00WOW/vlc-music-plugin \
-            --target main \
-            --title "音乐聚合播放器 v5.0.0（原版VLC一体内嵌 · 新歌刷新 · 窄屏自适应）" \
-            --notes-file _assets/notes.md \
-            --latest
-          gh release view v5.0.0 --repo X0X00WOW/vlc-music-plugin
