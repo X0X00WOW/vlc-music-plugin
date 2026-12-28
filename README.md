@@ -23,12 +23,12 @@
 
 补充说明：
 - 如果下载 GitHub Release 较慢，也可以下载源码包 [main.zip](https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip)，解压后同样双击 `一键安装VLC音乐插件.cmd`。
-- 从旧版覆盖升级后，若顶部「视图」菜单项未刷新，在 VLC 点一次「工具 → 插件和扩展 → 重新加载扩展」即可，不需要重启播放中的音乐。
+- 从旧版覆盖升级后，若顶部「视图」菜单项未刷新，在 VLC 点一次「工具 → 插件和扩展 → 重新加载扩展」即可，不需要中断正在播放的音乐。
 
 **安装器会自动处理**：
 - 部署播放所需模块、扩展、页面与后端模板到 `%APPDATA%\vlc\lua\`；
 - 将自动启动引导合并进 VLC 的 `http\custom.lua`（保留原有其它内容），并配置 `vlcrc` 本地 HTTP（仅监听 `127.0.0.1` 并带密码，自动备份原配置）；
-- 检测并安装 WebView2 Runtime（缺失时通过微软官方安装程序补齐），配置本地神经语音服务用于彩蛋文案朗读（不可用时自动回退到在线语音，不影响听歌）；
+- 检测并安装 WebView2 Runtime（缺失时通过微软官方安装程序补齐），配置本地语音朗读服务（不可用时自动回退到在线语音，不影响听歌）；
 - 不创建桌面快捷方式，不设置开机后台常驻播放器窗口。
 
 ---
@@ -58,7 +58,7 @@
 双击 `一键卸载VLC音乐插件.cmd` 或单独下载的 `uninstall.cmd`：
 - 停止内嵌播放器宿主、相关 WebView2 进程与本地语音守护进程，并移除其开机自启项；
 - 从 `custom.lua` 移除本插件启动块并还原 `vlcrc` 中本插件写入的 HTTP 设置；
-- **会保留**你的收藏（`netease_favs.json`）、自定义音源（`netease_sources.json`）与快捷键配置（`music_hotkeys.json`），方便以后重装继续使用。
+- 保留你的收藏（`netease_favs.json`）、自定义音源（`netease_sources.json`）与快捷键配置（`music_hotkeys.json`），方便以后重装继续使用。
 
 ---
 
@@ -72,20 +72,22 @@
 | `extensions/netease_player.lua` | 「视图 → 音乐聚合播放器」菜单扩展 |
 | `custom.lua`、`http_index.html` | 自动启动引导与本地 HTTP 入口跳转模板 |
 | `client/` | 宿主程序源码与可执行文件、WebView2 依赖、本地语音服务脚本与依赖库 |
-| `一键安装VLC音乐插件.cmd` 等 `.cmd` | 一键安装、自动安装与一键卸载脚本（仓库根目录与 Release 提供同一套入口） |
+| 根目录 `.cmd` 脚本 | 一键安装、联网自动安装与一键卸载脚本 |
 | `screenshots/` | 界面截图 |
 
 ## 界面预览
 
-| 内嵌于 VLC 主窗口 | 首页与推荐新歌 | 全屏歌词 |
+以下均为当前版本实机截图：
+
+| 首页 · 推荐新歌与刷新 | 发现 · 分类与歌单 | 正在播放 · 滚动歌词 |
 | --- | --- | --- |
-| ![内嵌播放屏](screenshots/plugin-window.png) | ![首页](screenshots/home.png) | ![全屏歌词](screenshots/now-playing.png) |
+| ![首页推荐新歌与刷新](screenshots/v5-home-refresh.png) | ![发现页](screenshots/v5-discover.png) | ![正在播放歌词页](screenshots/v5-lyrics.png) |
 
-窄窗口下的两列自适应与「推荐新歌」刷新入口：
+窄窗口下的两列自适应布局：
 
-![窄窗口自适应与推荐新歌刷新](screenshots/narrow-405-refresh.png)
+![窄窗口两列自适应](screenshots/narrow-405-refresh.png)
 
 ## 版权与合规说明
 
-- 本项目是 VLC 的播放界面与聚合管理扩展，**不破解任何 VIP 或付费墙**，仅检索与播放公开可免费获取的音源与接口；
+- 本项目是 VLC 的播放界面与聚合管理扩展，不破解任何 VIP 或付费墙，仅检索与播放公开可免费获取的音源与接口；
 - 请尊重音乐版权，支持正版音乐；本地音乐功能仅处理用户自己电脑上的文件。
