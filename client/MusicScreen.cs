@@ -32,11 +32,31 @@ namespace MusicPluginScreen
         private readonly string userDataDir;
 
         private IntPtr _vlcHwnd = IntPtr.Zero;
+        private bool _escHoldTracking = false;
+        private bool _escStage1Done = false;
+        private DateTime _escHoldStartUtc = DateTime.MinValue;
         private bool _embedded = false;
         private bool _embedShown = false;
+        private bool _userHiddenForCurrentVlc = false; // 本次 VLC 会话内用户主动收起：本会话内界面退回后台待命，下次新开 VLC 自动恢复内嵌显示
         public static bool StartShown = true;
         private System.Windows.Forms.Timer _embedTimer;
         private int _lastW = -1, _lastH = -1, _lastTop = -1;
+        private bool _showVlcMenuBar = false;
+        private bool _bgServicesStarted = false;
+        private DateTime _lastZOrderBump = DateTime.MinValue;
+        private bool _allowAutoLaunchVlc = false;
+        private volatile bool _pendingOpenIntent = false;
+        private DateTime _tempMenuBarUntilUtc = DateTime.MinValue;
+        private string MenuBarCfgPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vlc", "lua", "music_menu_bar.txt"); } }
+        private string TitleBarCfgPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vlc", "lua", "music_titlebar_cfg.txt"); } }
+        private string _tbMode = "color";
+        private string _tbColorHex = "#1d2b6f";
+        private DateTime _lastTbGuardUtc = DateTime.MinValue;
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int attrValue, int attrSize);
+
         private DateTime _lastCmdCheck = DateTime.MinValue, _lastBeat = DateTime.MinValue;
         private static string LuaDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vlc", "lua"); } }
         private static string CmdPath { get { return Path.Combine(LuaDir, "music_screen_cmd.txt"); } }
@@ -72,12 +92,25 @@ namespace MusicPluginScreen
         private const int HOTKEY_ID_EXIT = 0x4D58;     // 彻底退出（收起+暂停+去对号）
         [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
         [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+        [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+        [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] private static extern uint GetWindowThreadProcessIdSafe(IntPtr hWnd, out uint lpdwProcessId);
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         private bool _closing = false;
         private readonly object _stateLock = new object();
         private DateTime _lastExtWake = DateTime.MinValue;
         private HotkeyMap _hk = new HotkeyMap();
         private Dictionary<string, string> _lastHkStatus = new Dictionary<string, string>();
+        private bool _hkSuspended = false;
+        private DateTime _hkSuspendSinceUtc = DateTime.MinValue;
+        private DateTime _lastFocusCheckUtc = DateTime.MinValue, _lastVlcExitFocusUtc = DateTime.MinValue;
+        private IntPtr _cachedRenderHwnd = IntPtr.Zero;
 
         private class HotkeyMap
         {
@@ -93,6 +126,7 @@ namespace MusicPluginScreen
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll", EntryPoint = "BringWindowToTop")] private static extern bool BringWindowToTopNative(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWLP64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWLP64(IntPtr hWnd, int nIndex);
@@ -112,8 +146,78 @@ namespace MusicPluginScreen
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hWnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
         [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hWnd);
-        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+        // --- 实时窗口尺寸跟随（系统 WinEvent 钩子：拖拽缩放时第一时间贴合 VLC 客户区，不露原生底栏） ---
+        private delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+        [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+        private static extern uint GetWindowThreadProcessIdHook(IntPtr hWnd, out uint lpdwProcessId);
+
+        private const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;
+        private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+        private const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+
+        private IntPtr _sizeMoveHook = IntPtr.Zero;
+        private IntPtr _sizeLocHook = IntPtr.Zero;
+        private WinEventDelegate _sizeWinEventCb;
+        private uint _sizeHookPid = 0;
+        private bool _sizeMoveActive = false;
+        private DateTime _lastSizeEventUtc = DateTime.MinValue;
+        private bool _inSyncBounds = false;
+        private DateTime _lastBoundsApplyUtc = DateTime.MinValue; // perf_coalesce_v2
+        private bool _resizeCssApplied = false;
+        private bool _webDetachedFromLayout = false; // resize-fast-v4
+        private bool _boundsInvokePending = false;
+        private DateTime _lastWebApplyUtc = DateTime.MinValue;
+        private void SetWebLayoutSuspended(bool suspend)
+        {
+            if (_webDetachedFromLayout == suspend) return;
+            _webDetachedFromLayout = suspend;
+            try
+            {
+                if (suspend) { webView.Dock = DockStyle.None; }
+                else { webView.Dock = DockStyle.Fill; }
+            }
+            catch { }
+        }
+        private void ScheduleBoundsSync()
+        {
+            if (_boundsInvokePending || _closing || IsDisposed) return;
+            _boundsInvokePending = true;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    _boundsInvokePending = false;
+                    try
+                    {
+                        DateTime now = DateTime.UtcNow;
+                        bool active = _sizeMoveActive || (now - _lastSizeEventUtc).TotalMilliseconds < 150;
+                        if (active)
+                        {
+                            SetResizeCssMode(true);
+                            SetWebLayoutSuspended(true);
+                            if (_embedShown) SyncEmbedBounds(false);
+                        }
+                        else
+                        {
+                            SetResizeCssMode(false);
+                            SetWebLayoutSuspended(false);
+                            if (_embedShown) SyncEmbedBounds(true);
+                        }
+                    }
+                    catch { }
+                }));
+            }
+            catch { _boundsInvokePending = false; }
+        }
+
+        private System.Windows.Forms.Timer _fastSizeTimer;
+        
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -137,7 +241,8 @@ namespace MusicPluginScreen
             Size = new Size(900, 640);
             ShowInTaskbar = false;
             MinimumSize = new Size(1, 1);
-            BackColor = Color.FromArgb(11, 11, 18);
+            BackColor = Color.FromArgb(13, 19, 40);
+            DoubleBuffered = true;
 
             string appdata = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             logPath = Path.Combine(appdata, "vlc", "lua", "http", "music", "client", "screen.log");
@@ -476,11 +581,23 @@ namespace MusicPluginScreen
         private void ApplyAndReportHotkeys(bool isInit, Dictionary<string, string> rejected)
         {
             if (InvokeRequired) { BeginInvoke(new Action(() => ApplyAndReportHotkeys(isInit, rejected))); return; }
+            UnregisterAllHotkeys();
             var st = new Dictionary<string, string>();
-            RegisterSingleHotkey(HOTKEY_ID_TOGGLE, _hk.toggle, "toggle", st);
-            RegisterSingleHotkey(HOTKEY_ID_ENTER, _hk.enter, "enter", st);
-            RegisterSingleHotkey(HOTKEY_ID_COLLAPSE, _hk.collapse, "collapse", st);
-            RegisterSingleHotkey(HOTKEY_ID_EXIT, _hk.exit, "exit", st);
+            if (_hkSuspended)
+            {
+                UnregisterAllHotkeys();
+                st["toggle"] = string.IsNullOrWhiteSpace(_hk.toggle) ? "disabled" : "suspended";
+                st["enter"] = string.IsNullOrWhiteSpace(_hk.enter) ? "disabled" : "suspended";
+                st["collapse"] = string.IsNullOrWhiteSpace(_hk.collapse) ? "disabled" : "suspended";
+                st["exit"] = string.IsNullOrWhiteSpace(_hk.exit) ? "disabled" : "suspended";
+            }
+            else
+            {
+                RegisterSingleHotkey(HOTKEY_ID_TOGGLE, _hk.toggle, "toggle", st);
+                RegisterSingleHotkey(HOTKEY_ID_ENTER, _hk.enter, "enter", st);
+                RegisterSingleHotkey(HOTKEY_ID_COLLAPSE, _hk.collapse, "collapse", st);
+                RegisterSingleHotkey(HOTKEY_ID_EXIT, _hk.exit, "exit", st);
+            }
             if (rejected != null)
                 foreach (var kv in rejected) st[kv.Key] = kv.Value;
             _lastHkStatus = st;
@@ -503,7 +620,8 @@ namespace MusicPluginScreen
                 {
                     { "type", isInit ? "hotkeysInit" : "hotkeyStatus" },
                     { "map", GetHkDict(_hk) },
-                    { "status", _lastHkStatus }
+                    { "status", _lastHkStatus },
+                    { "suspended", _hkSuspended }
                 };
                 string s = new JavaScriptSerializer().Serialize(payload);
                 webView.CoreWebView2.PostWebMessageAsString(s);
@@ -514,7 +632,34 @@ namespace MusicPluginScreen
         {
             try
             {
-                if (!msg.ContainsKey("map") || msg["map"] == null) return;
+                if (_hkSuspended) _hkSuspendSinceUtc = DateTime.UtcNow;
+                bool hasSuspend = msg.ContainsKey("suspend") && msg["suspend"] != null;
+                if (hasSuspend)
+                {
+                    bool wantS = false;
+                    try { wantS = Convert.ToBoolean(msg["suspend"]); } catch { wantS = msg["suspend"].ToString() == "1"; }
+                    if (wantS != _hkSuspended)
+                    {
+                        _hkSuspended = wantS;
+                        _hkSuspendSinceUtc = wantS ? DateTime.UtcNow : DateTime.MinValue;
+                        Log(wantS ? "进入快捷键录制保护：临时挂起全部全局热键" : "退出快捷键录制保护：恢复注册全局热键");
+                        if (wantS)
+                        {
+                            Task.Run(async () => {
+                                await Task.Delay(25000);
+                                try { BeginInvoke(new Action(() => {
+                                    if (_hkSuspended && (DateTime.UtcNow - _hkSuspendSinceUtc).TotalSeconds >= 24)
+                                    {
+                                        _hkSuspended = false;
+                                        Log("录制保护空闲 25 秒超时，自动关闭键盘钩子并恢复全局热键");
+                                        ApplyAndReportHotkeys(false);
+                                    }
+                                })); } catch { }
+                            });
+                        }
+                    }
+                }
+                if (!msg.ContainsKey("map") || msg["map"] == null) { ApplyAndReportHotkeys(false); return; }
                 var map = msg["map"] as Dictionary<string, object>;
                 if (map == null) return;
                 HotkeyMap cand = _hk.Clone();
@@ -577,6 +722,86 @@ namespace MusicPluginScreen
             return found;
         }
 
+        
+        private static int HexToColorRef(string hex) {
+            try {
+                if (string.IsNullOrEmpty(hex)) hex = "#1d2b6f";
+                string s = hex.Trim().TrimStart('#');
+                if (s.Length == 3) s = "" + s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+                int r = Convert.ToInt32(s.Substring(0, 2), 16);
+                int g = Convert.ToInt32(s.Substring(2, 2), 16);
+                int b = Convert.ToInt32(s.Substring(4, 2), 16);
+                return r | (g << 8) | (b << 16);
+            } catch { return 0x6f2b1d; }
+        }
+
+        private void LoadTitleBarCfg() {
+            try {
+                if (File.Exists(TitleBarCfgPath)) {
+                    string raw = File.ReadAllText(TitleBarCfgPath).Trim();
+                    string[] parts = raw.Split('|');
+                    if (parts.Length >= 1 && !string.IsNullOrWhiteSpace(parts[0])) _tbMode = parts[0].Trim();
+                    if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1])) _tbColorHex = parts[1].Trim();
+                }
+            } catch { }
+        }
+
+        private string _lastAppliedTbKey = "";
+        private void ApplyTitleBarDwm(bool force) {
+            try {
+                IntPtr hwnd = (_vlcHwnd != IntPtr.Zero && IsWindow(_vlcHwnd)) ? _vlcHwnd : FindVlcMainWindow();
+                if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+                string key = hwnd.ToInt64().ToString() + "|" + _tbMode + "|" + (_tbMode == "default" ? "sys" : _tbColorHex.ToLowerInvariant());
+                if (!force && key == _lastAppliedTbKey) return;
+                int cap = 0, txt = 0, brd = 0, dark = 0;
+                if (_tbMode == "default") {
+                    cap = -1; txt = -1; brd = -1; dark = 0; // DWMWA_COLOR_DEFAULT (0xFFFFFFFF)
+                } else {
+                    cap = HexToColorRef(_tbColorHex);
+                    txt = HexToColorRef("#f2f6ff");
+                    brd = cap;
+                    dark = 1;
+                }
+                DwmSetWindowAttribute(hwnd, 20, ref dark, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                int hr = DwmSetWindowAttribute(hwnd, 35, ref cap, 4);  // DWMWA_CAPTION_COLOR
+                DwmSetWindowAttribute(hwnd, 36, ref txt, 4);  // DWMWA_TEXT_COLOR
+                DwmSetWindowAttribute(hwnd, 34, ref brd, 4);  // DWMWA_BORDER_COLOR
+                if (hr == 0) _lastAppliedTbKey = key;
+            } catch { }
+        }
+
+        private void TickTitleBarGuard() {
+            try {
+                DateTime now = DateTime.UtcNow;
+                if ((now - _lastTbGuardUtc).TotalMilliseconds < 1500) return;
+                _lastTbGuardUtc = now;
+                ApplyTitleBarDwm(false);
+            } catch { }
+        }
+
+        private void EnsureBackgroundServices()
+
+        {
+            if (_bgServicesStarted) return;
+            _bgServicesStarted = true;
+            try { _showVlcMenuBar = File.ReadAllText(MenuBarCfgPath).Trim() == "1"; } catch { }
+            try { LoadHotkeysFromDisk(); ApplyAndReportHotkeys(true); } catch (Exception ex) { Log("后台热键初始化异常: " + ex.Message); }
+            try
+            {
+                if (_embedTimer == null)
+                {
+                    _embedTimer = new System.Windows.Forms.Timer();
+                    _embedTimer.Interval = 80;
+                    _embedTimer.Tick += (s, e) => { EnsureSizeFollowHook(); WatchVlcLifecycle(); EnforceVisibility(); SyncEmbedBounds(); PollCmdFile(); EnsureWebViewKeyboardFocus(); TickEscHoldTrack(); TickTitleBarGuard(); };
+                }
+                _embedTimer.Start();
+            }
+            catch (Exception ex) { Log("后台定时器启动异常: " + ex.Message); }
+            WriteState();
+            Log("VLC 一体生命周期服务已启动（内嵌跟随 VLC 窗口；用户收起时界面藏后台，VLC 关闭时进程同步退出）");
+            try { LoadTitleBarCfg(); ApplyTitleBarDwm(true); } catch { }
+        }
+
         private void EmbedIntoVlc()
         {
             if (_embedded) return;
@@ -626,20 +851,25 @@ namespace MusicPluginScreen
                 try { var tb = (ITaskbarList)new TaskbarList(); tb.HrInit(); tb.DeleteTab(Handle); } catch { }
 
                 _embedded = true;
-                try { File.Delete(CmdPath); } catch { }
-                _embedTimer = new System.Windows.Forms.Timer();
-                _embedTimer.Interval = 25;
-                _embedTimer.Tick += (s, e) => { WatchVlcLifecycle(); EnforceVisibility(); SyncEmbedBounds(); PollCmdFile(); };
-                _embedTimer.Start();
-                _embedShown = StartShown;
-                SyncEmbedBounds(true);
-                base.SetVisibleCore(_embedShown);
-                if (_embedShown) { ShowWindow(Handle, SW_SHOW); SyncEmbedBounds(true); }
-                else ShowWindow(Handle, SW_HIDE);
+                EnsureBackgroundServices();
+                try { EnsureSizeFollowHook(); } catch { }
+                _embedShown = !_userHiddenForCurrentVlc;
+                _lastW = -1; _lastH = -1; _lastTop = -1;
+                if (_embedShown)
+                {
+                    SyncEmbedBounds(true);
+                    base.SetVisibleCore(true);
+                    ShowWindow(Handle, SW_SHOW);
+                    SyncEmbedBounds(true);
+                    Log("已成功嵌入 VLC 主窗口客户区 (SetParent OK)，已作为 VLC 一部分内嵌显示（宿主无独立窗口/任务栏图标）");
+                }
+                else
+                {
+                    base.SetVisibleCore(false);
+                    ShowWindow(Handle, SW_HIDE);
+                    Log("已成功嵌入 VLC 主窗口客户区 (SetParent OK)，本会话用户主动收起，界面藏后台待命");
+                }
                 WriteState();
-                LoadHotkeysFromDisk();
-                ApplyAndReportHotkeys(true);
-                Log("已成功嵌入 VLC 主窗口客户区 (SetParent OK)，初始" + (_embedShown ? "展开" : "收起"));
             }
             catch (Exception ex) { Log("嵌入 VLC 异常: " + ex.Message); }
         }
@@ -648,72 +878,261 @@ namespace MusicPluginScreen
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
 
+        private void SetResizeCssMode(bool on)
+        {
+            try
+            {
+                if (_resizeCssApplied == on) return;
+                _resizeCssApplied = on;
+                if (webView == null || webView.CoreWebView2 == null) return;
+                string js = on
+                    ? "try{document.documentElement.classList.add('win-resizing');}catch(e){}"
+                    : "try{document.documentElement.classList.remove('win-resizing');}catch(e){}";
+                webView.CoreWebView2.ExecuteScriptAsync(js);
+            }
+            catch { }
+        }
+
+        private int GetTopOffsetPx()
+        {
+            uint dpi = 96;
+            try { dpi = GetDpiForWindow(_vlcHwnd); } catch { }
+            if (dpi == 0) dpi = 96;
+            if (_tempMenuBarUntilUtc != DateTime.MinValue && DateTime.UtcNow >= _tempMenuBarUntilUtc) _tempMenuBarUntilUtc = DateTime.MinValue;
+            return (_showVlcMenuBar || _tempMenuBarUntilUtc != DateTime.MinValue) ? (int)Math.Round(dpi * 22.0 / 96.0) : 0;
+        }
+
+        private void EnsureSizeFollowHook()
+        {
+            try
+            {
+                if (_closing || IsDisposed || !_embedded || _vlcHwnd == IntPtr.Zero || !IsWindow(_vlcHwnd)) return;
+                uint pid = 0;
+                GetWindowThreadProcessIdHook(_vlcHwnd, out pid);
+                if (pid == 0) return;
+                if (_sizeMoveHook != IntPtr.Zero && _sizeLocHook != IntPtr.Zero && _sizeHookPid == pid) return;
+                UnhookSizeFollow();
+                if (_sizeWinEventCb == null) _sizeWinEventCb = new WinEventDelegate(OnSizeWinEvent);
+                IntPtr hm = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, _sizeWinEventCb, pid, 0, WINEVENT_OUTOFCONTEXT);
+                IntPtr hl = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, _sizeWinEventCb, pid, 0, WINEVENT_OUTOFCONTEXT);
+                if (hm != IntPtr.Zero || hl != IntPtr.Zero)
+                {
+                    _sizeMoveHook = hm;
+                    _sizeLocHook = hl;
+                    _sizeHookPid = pid;
+                    Log("已启用 VLC 窗口实时缩放跟随钩子 (WinEventHook)");
+                }
+                else
+                {
+                    Log("WinEventHook 挂载失败，回退到高频跟随定时器");
+                    EnsureFastSizeTimer();
+                }
+            }
+            catch (Exception ex) { Log("EnsureSizeFollowHook 异常: " + ex.Message); }
+        }
+
+        private void UnhookSizeFollow()
+        {
+            try { if (_sizeMoveHook != IntPtr.Zero) { UnhookWinEvent(_sizeMoveHook); _sizeMoveHook = IntPtr.Zero; } } catch { }
+            try { if (_sizeLocHook != IntPtr.Zero) { UnhookWinEvent(_sizeLocHook); _sizeLocHook = IntPtr.Zero; } } catch { }
+            _sizeHookPid = 0;
+        }
+
+        private void OnSizeWinEvent(IntPtr hHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            try
+            {
+                if (_closing || IsDisposed || hwnd == IntPtr.Zero || hwnd != _vlcHwnd) return;
+                if (!_embedShown) return;
+                DateTime now = DateTime.UtcNow;
+                if (eventType == EVENT_SYSTEM_MOVESIZESTART)
+                {
+                    _sizeMoveActive = true;
+                    _lastSizeEventUtc = now;
+                    EnsureFastSizeTimer();
+                    ScheduleBoundsSync();
+                    return;
+                }
+                if (eventType == EVENT_SYSTEM_MOVESIZEEND)
+                {
+                    _sizeMoveActive = false;
+                    _lastSizeEventUtc = now;
+                    ScheduleBoundsSync();
+                    EnsureFastSizeTimer();
+                    return;
+                }
+                if (eventType == EVENT_OBJECT_LOCATIONCHANGE)
+                {
+                    _lastSizeEventUtc = now;
+                    EnsureFastSizeTimer();
+                    ScheduleBoundsSync();
+                }
+            }
+            catch { }
+        }
+
+        private void EnsureFastSizeTimer()
+        {
+            try
+            {
+                if (_fastSizeTimer == null)
+                {
+                    _fastSizeTimer = new System.Windows.Forms.Timer();
+                    _fastSizeTimer.Interval = 33;
+                    _fastSizeTimer.Tick += (s, e) =>
+                    {
+                        try
+                        {
+                            bool recent = (DateTime.UtcNow - _lastSizeEventUtc).TotalMilliseconds < 150;
+                            if (_sizeMoveActive || recent)
+                            {
+                                ScheduleBoundsSync();
+                            }
+                            else
+                            {
+                                _boundsInvokePending = false;
+                                SetResizeCssMode(false);
+                                SetWebLayoutSuspended(false);
+                                if (_embedShown) SyncEmbedBounds(true);
+                                _fastSizeTimer.Stop();
+                            }
+                        }
+                        catch { }
+                    };
+                }
+                if (!_fastSizeTimer.Enabled) _fastSizeTimer.Start();
+            }
+            catch { }
+        }
+
         private void SyncEmbedBounds(bool force)
         {
+            if (_inSyncBounds) return;
             if (!_embedded || _closing || IsDisposed) return;
-            if (!_embedShown) return; // 收起状态下只做尺寸跟随记录，绝不显示窗口
+            if (!_embedShown) return;
             if (!IsWindow(_vlcHwnd)) return;
             if (IsIconic(_vlcHwnd) || !IsWindowVisible(_vlcHwnd)) return;
 
             RECT cr; GetClientRect(_vlcHwnd, out cr);
             int cw = cr.Right - cr.Left, ch = cr.Bottom - cr.Top;
             if (cw < 100 || ch < 100) return;
-            uint dpi = 96;
-            try { dpi = GetDpiForWindow(_vlcHwnd); } catch { }
-            if (dpi == 0) dpi = 96;
-            // 菜单栏在 96 DPI 下占客户区顶部 0..21 像素（精确像素扫描得出），22px 完整露出「媒体…帮助」菜单栏
-            int topOffset = (int)Math.Round(dpi * 22.0 / 96.0);
+            int topOffset = GetTopOffsetPx();
             int nh = Math.Max(80, ch - topOffset);
 
-            if (force || _lastW != cw || _lastH != nh || _lastTop != topOffset || ClientSize.Width != cw || ClientSize.Height != nh)
+            if (force || _lastW != cw || _lastH != nh || _lastTop != topOffset)
             {
-                _lastW = cw; _lastH = nh; _lastTop = topOffset;
+                _inSyncBounds = true;
                 try
                 {
-                    SuspendLayout();
-                    // 用 WinForms 属性同步 HWND 与内部 ClientSize/Size 缓存，避免两者不一致导致 Dock 错位
-                    Location = new Point(0, topOffset);
-                    Size = new Size(cw, nh);
-                    ClientSize = new Size(cw, nh); // 对 FormBorderStyle.None 直接令客户区=窗口尺寸
+                    _lastW = cw; _lastH = nh; _lastTop = topOffset;
+                    _lastBoundsApplyUtc = DateTime.UtcNow;
+                    if (force)
+                    {
+                        SetWebLayoutSuspended(false);
+                        SetWindowPos(Handle, HWND_TOP, 0, topOffset, cw, nh, SWP_NOACTIVATE);
+                        try { webView.Bounds = new Rectangle(0, 0, Math.Max(80, ClientSize.Width), Math.Max(80, ClientSize.Height)); } catch { }
+                    }
+                    else
+                    {
+                        SetWindowPos(Handle, HWND_TOP, 0, topOffset, cw, nh, SWP_NOACTIVATE);
+                        DateTime now = DateTime.UtcNow;
+                        if ((now - _lastWebApplyUtc).TotalMilliseconds >= 30)
+                        {
+                            _lastWebApplyUtc = now;
+                            try
+                            {
+                                SetWindowPos(webView.Handle, IntPtr.Zero, 0, 0, Math.Max(80, cw), Math.Max(80, nh), 0x0040 | 0x0004 | 0x0010);
+                            }
+                            catch { }
+                        }
+                    }
                 }
-                finally { ResumeLayout(true); }
-                try { webView.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height); } catch { }
-                try { overlayPanel.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height); } catch { }
-                try { SetWindowPos(Handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } catch { }
+                catch { }
+                finally { _inSyncBounds = false; }
             }
         }
 
         private DateTime _lastVlcScan = DateTime.MinValue;
+        private DateTime _noVlcProcSinceUtc = DateTime.MinValue;
+        private bool _exitingVlcClosed = false;
+
+        private bool HasAnyVlcProcess()
+        {
+            try { return Process.GetProcessesByName("vlc").Length > 0; } catch { return true; }
+        }
+
+        private void ExitHostBecauseVlcClosed(string reason)
+        {
+            if (_exitingVlcClosed) return;
+            _exitingVlcClosed = true;
+            _closing = true;
+            try { Log("VLC 已关闭（" + reason + "）：按与 VLC 一体的生命周期，播放器宿主进程随之退出，不留在后台驻留"); } catch { }
+            try { _embedShown = false; WriteState(); } catch { }
+            try { UnregisterAllHotkeys(); } catch { }
+            try { DetachLinkedQueues(); } catch { }
+            try { if (_embedTimer != null) { _embedTimer.Stop(); } } catch { }
+
+            // 兜底看门狗线程：即使 UI 线程消息循环异常卡住，4.5 秒后强制终止本进程，绝不残留僵尸进程
+            try
+            {
+                var killer = new System.Threading.Thread(() =>
+                {
+                    System.Threading.Thread.Sleep(4500);
+                    try { Process.GetCurrentProcess().Kill(); } catch { }
+                });
+                killer.IsBackground = true;
+                killer.Start();
+            }
+            catch { }
+
+            Action fin = (Action)(() =>
+            {
+                try { if (webView != null) { try { webView.Dispose(); } catch { } } } catch { }
+                try { Close(); } catch { }
+                try { Environment.Exit(0); } catch { }
+            });
+            try
+            {
+                if (IsHandleCreated) BeginInvoke(fin); else fin();
+            }
+            catch { try { Environment.Exit(0); } catch { } }
+        }
+
         private void WatchVlcLifecycle()
         {
             try
             {
-                if (_closing || IsDisposed || !IsHandleCreated) return;
+                if (_closing || _exitingVlcClosed || IsDisposed || !IsHandleCreated) return;
                 if (_embedded && !IsWindow(_vlcHwnd))
                 {
-                    // 原 VLC 已关闭：转为后台隐藏驻留，保留全局热键，绝不退出或弹窗
-                    _embedShown = false;
-                    try { base.SetVisibleCore(false); } catch { }
-                    try { ShowWindow(Handle, SW_HIDE); } catch { }
-                    try { SetParent(Handle, IntPtr.Zero); } catch { }
-                    _embedded = false;
-                    _vlcHwnd = IntPtr.Zero;
-                    WriteState();
-                    Log("原 VLC 已关闭，宿主转入后台隐藏驻留并保留全局热键");
+                    // 内嵌的 VLC 主窗口已关闭：宿主进程立即随之退出（与 VLC 一体，不再退回后台驻留）
+                    ExitHostBecauseVlcClosed("内嵌的 VLC 主窗口已关闭");
+                    return;
                 }
+                // 双保险：系统里已无 vlc.exe 进程时（含启动初期 VLC 闪退），持续确认 0.8 秒后宿主同步退出
+                if (!HasAnyVlcProcess())
+                {
+                    if (_noVlcProcSinceUtc == DateTime.MinValue) _noVlcProcSinceUtc = DateTime.UtcNow;
+                    else if ((DateTime.UtcNow - _noVlcProcSinceUtc).TotalMilliseconds > 800)
+                    {
+                        ExitHostBecauseVlcClosed("系统中已无 vlc.exe 进程");
+                        return;
+                    }
+                }
+                else _noVlcProcSinceUtc = DateTime.MinValue;
+
                 if (!_embedded)
                 {
-                    if ((DateTime.UtcNow - _lastVlcScan).TotalMilliseconds < 2000) return;
+                    if ((DateTime.UtcNow - _lastVlcScan).TotalMilliseconds < 1000) return;
                     _lastVlcScan = DateTime.UtcNow;
                     IntPtr vw = FindVlcMainWindow();
                     if (vw != IntPtr.Zero)
                     {
-                        _embedShown = false;
                         EmbedIntoVlc();
-                        _embedShown = false;
-                        try { base.SetVisibleCore(false); ShowWindow(Handle, SW_HIDE); } catch { }
-                        WriteState();
-                        Log("检测到新的 VLC 主窗口，已自动后台隐藏内嵌（不弹窗）");
+                        if (!_userHiddenForCurrentVlc && _embedShown) { /* EmbedIntoVlc 已展开 */ }
+                        else if (!_userHiddenForCurrentVlc) { ShowEmbed(); }
+                        Log("检测到 VLC 主窗口，已自动内嵌进 VLC 应用内（" + (_embedShown ? "播放器界面嵌在 VLC 中显示" : "本会话主动收起，宿主界面藏后台待命") + "）");
+                        try { if (!pageLoadedOk && webView != null && webView.CoreWebView2 != null && !loadingBackend) BeginInvoke(new Action(() => { try { ConnectAndLoadAsync(); } catch { } })); } catch { }
                     }
                 }
             }
@@ -757,6 +1176,7 @@ namespace MusicPluginScreen
             _initStarted = true;
             // 确保 Handle 在 UI 线程创建后同步启动嵌入与 WebView2 初始化
             var h = this.Handle; // 强制在 UI 线程创建句柄
+            EnsureBackgroundServices();
             System.Threading.Tasks.Task _bootTask = ScreenForm_LoadAsync();
         }
 
@@ -789,7 +1209,7 @@ namespace MusicPluginScreen
             if (_closing) return;
             var now = DateTime.UtcNow;
             if ((now - _lastBeat).TotalMilliseconds >= 900) { _lastBeat = now; WriteState(); }
-            if ((now - _lastCmdCheck).TotalMilliseconds < 80) return;
+            if ((now - _lastCmdCheck).TotalMilliseconds < 120) return;
             _lastCmdCheck = now;
             try
             {
@@ -806,7 +1226,12 @@ namespace MusicPluginScreen
 
         private void DispatchCommand(string c)
         {
-            if (c == "open" || c == "enter") EnterPlayer();
+            if (c == "menu_open")
+            {
+                if (!_embedShown) EnterPlayer();
+                else RequestExtWake();
+            }
+            else if (c == "open" || c == "enter") EnterPlayer();
             else if (c == "show") ShowEmbed();
             else if (c == "hide" || c == "collapse" || c == "close") CollapsePlayer();
             else if (c == "exit") ExitPlayer();
@@ -816,16 +1241,32 @@ namespace MusicPluginScreen
         private async Task ScreenForm_LoadCore()
         {
             Log("=== ScreenForm Init (VLC Embedded Mode) ===");
-            // 最多等 8 秒找到 VLC 主窗口并嵌入
+            // 等待 VLC 主窗口出现并嵌入（最长等 25 秒；VLC 进程消失或超时仍无 VLC 窗口时，宿主按一体规则退出不独立驻留）
             var swWait = Stopwatch.StartNew();
-            while (FindVlcMainWindow() == IntPtr.Zero && swWait.Elapsed.TotalSeconds < 8)
+            while (FindVlcMainWindow() == IntPtr.Zero && swWait.Elapsed.TotalSeconds < 25)
+            {
+                if (_closing || _exitingVlcClosed) return;
+                if (swWait.Elapsed.TotalSeconds > 3.0 && !HasAnyVlcProcess())
+                {
+                    ExitHostBecauseVlcClosed("启动等待期间未检测到 VLC 进程");
+                    return;
+                }
                 await Task.Delay(300);
+            }
+            if (_closing || _exitingVlcClosed) return;
+            if (FindVlcMainWindow() == IntPtr.Zero)
+            {
+                ExitHostBecauseVlcClosed("等待 25 秒仍未找到 VLC 主窗口，按与 VLC 一体规则退出");
+                return;
+            }
             EmbedIntoVlc();
 
             try
             {
                 var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
                 await webView.EnsureCoreWebView2Async(env);
+                try { webView.DefaultBackgroundColor = Color.FromArgb(13, 19, 40); } catch { }
+                try { webView.BackColor = Color.FromArgb(13, 19, 40); } catch { }
                 webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 webView.CoreWebView2.BasicAuthenticationRequested += (s, ev) => { ev.Response.UserName = ""; ev.Response.Password = httpPass; };
                 webView.CoreWebView2.NewWindowRequested += (s, ev) => { ev.Handled = true; };
@@ -843,6 +1284,34 @@ namespace MusicPluginScreen
                                     string mt = dict["type"].ToString();
                                     if (mt == "hotkeys" || mt == "set_hotkeys") { BeginInvoke(new Action(() => HandleHotkeysWebMessage(dict))); return; }
                                     if (mt == "get_hotkeys") { BeginInvoke(new Action(() => { PushHotkeyState(true); })); return; }
+                                    if (mt == "doc_focus") { bool hf = dict.ContainsKey("hasFocus") && dict["hasFocus"] != null && Convert.ToBoolean(dict["hasFocus"]); _docHasFocusFromPage = hf; return; }
+                                    if (mt == "focus_webview") { ActivateVlcTopLevel(); BeginInvoke(new Action(() => ForceFocusWebViewNow())); return; }
+                                    if (mt == "esc_hold_start") { BeginInvoke(new Action(() => StartEscHoldTrack())); return; }
+                                    if (mt == "esc_hold_end") { BeginInvoke(new Action(() => StopEscHoldTrack())); return; }
+                                    if (mt == "titlebar_theme") {
+                                        string tmode = dict.ContainsKey("mode") && dict["mode"] != null ? dict["mode"].ToString() : "color";
+                                        string tcol = dict.ContainsKey("color") && dict["color"] != null ? dict["color"].ToString() : "#1d2b6f";
+                                        BeginInvoke(new Action(() => {
+                                            _tbMode = string.IsNullOrWhiteSpace(tmode) ? "color" : tmode;
+                                            if (!string.IsNullOrWhiteSpace(tcol)) _tbColorHex = tcol.Trim();
+                                            try { File.WriteAllText(TitleBarCfgPath, _tbMode + "|" + _tbColorHex); } catch { }
+                                            try { ApplyTitleBarDwm(true); } catch { }
+                                        }));
+                                        return;
+                                    }
+                                    if (mt == "menu_bar_mode") {
+                                        bool mb = dict.ContainsKey("show") && dict["show"] != null && Convert.ToBoolean(dict["show"]);
+                                        BeginInvoke(new Action(() => {
+                                            _showVlcMenuBar = mb; _tempMenuBarUntilUtc = DateTime.MinValue;
+                                            try { File.WriteAllText(MenuBarCfgPath, mb ? "1" : "0"); } catch { }
+                                            _lastTop = -999; SyncEmbedBounds(true);
+                                        }));
+                                        return;
+                                    }
+                                    if (mt == "menu_bar_temp_show") {
+                                        BeginInvoke(new Action(() => { _tempMenuBarUntilUtc = DateTime.UtcNow.AddSeconds(8); _lastTop = -999; SyncEmbedBounds(true); }));
+                                        return;
+                                    }
                                     if (mt == "close_embed") { BeginInvoke(new Action(() => ExitPlayer())); return; }
                                     if (mt == "hide_embed" || mt == "collapse_embed") { BeginInvoke(new Action(() => CollapsePlayer())); return; }
                                     if (mt == "toggle_embed") { BeginInvoke(new Action(() => TogglePlayScreen())); return; }
@@ -851,6 +1320,7 @@ namespace MusicPluginScreen
                             } catch (Exception ex) { Log("WebMessage JSON 处理异常: " + ex.Message); }
                             return;
                         }
+                        if (t == "focus_webview") { ActivateVlcTopLevel(); BeginInvoke(new Action(() => ForceFocusWebViewNow())); }
                         if (t == "close_embed") BeginInvoke(new Action(() => ExitPlayer()));
                         else if (t == "hide_embed" || t == "collapse_embed") BeginInvoke(new Action(() => CollapsePlayer()));
                         else if (t == "toggle_embed") BeginInvoke(new Action(() => TogglePlayScreen()));
@@ -889,7 +1359,7 @@ namespace MusicPluginScreen
                 if (!ok)
                 {
                     SetSub("正在后台启动 VLC 音乐服务，请稍候…");
-                    if (!Process.GetProcessesByName("vlc").Any() && File.Exists(vlcExePath))
+                    if (_allowAutoLaunchVlc && !Process.GetProcessesByName("vlc").Any() && File.Exists(vlcExePath))
                     {
                         try { Process.Start(new ProcessStartInfo(vlcExePath, "--no-video-title-show") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized }); } catch { }
                     }
@@ -906,11 +1376,106 @@ namespace MusicPluginScreen
             finally { loadingBackend = false; }
         }
 
+        // 长按 Esc 双档：按住满 3 秒离开播放器回 VLC 主页（音乐继续）；继续按到满 5 秒关闭整个 VLC 进程
+        // 用 GetAsyncKeyState(0x1B) 直接读取实体键状态，即使 3 秒后窗口已隐藏也能准确感知松手，绝不误关 VLC
+        public void StartEscHoldTrack()
+        {
+            _escHoldTracking = true;
+            _escStage1Done = false;
+            _escHoldStartUtc = DateTime.UtcNow;
+            Log("开始长按 Esc 双档计时：3秒离开音乐播放器回VLC主页，5秒关闭整个VLC进程");
+        }
+        public void StopEscHoldTrack()
+        {
+            bool was = _escHoldTracking;
+            _escHoldTracking = false;
+            if (was) PostEscMsg("esc_hold_released");
+        }
+        private void PostEscMsg(string typeStr)
+        {
+            try
+            {
+                Action act = () => {
+                    try {
+                        if (webView != null && webView.CoreWebView2 != null)
+                            webView.CoreWebView2.PostWebMessageAsString("{\"type\":\"" + typeStr + "\"}");
+                    } catch { }
+                };
+                if (InvokeRequired) BeginInvoke(act); else act();
+            } catch { }
+        }
+        private void TickEscHoldTrack()
+        {
+            if (!_escHoldTracking) return;
+            double held = (DateTime.UtcNow - _escHoldStartUtc).TotalSeconds;
+            bool physDown = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+            if (!physDown || held > 12)
+            {
+                _escHoldTracking = false;
+                PostEscMsg("esc_hold_released");
+                Log("检测到 Esc 实体键已松开（held=" + held.ToString("F2") + "s），结束长按跟踪");
+                return;
+            }
+            if (held >= 5.0)
+            {
+                _escHoldTracking = false;
+                QuitVlcWholeProcess();
+                return;
+            }
+            if (held >= 3.0 && !_escStage1Done)
+            {
+                _escStage1Done = true;
+                try
+                {
+                    CollapsePlayer(); // 收起内嵌播放器 + 取消菜单对号 + 音乐继续（不 pl_forcepause）
+                    ActivateVlcSafe();
+                    PostEscMsg("esc_stage1_done");
+                    Log("长按 Esc 满 3 秒：已离开音乐播放器回 VLC 主页（音乐继续），继续按住到 5 秒将关闭整个 VLC");
+                }
+                catch (Exception ex) { Log("Esc 3秒离开播放器异常: " + ex.Message); }
+            }
+        }
+        private void QuitVlcWholeProcess()
+        {
+            Log("长按 Esc 满 5 秒：关闭整个 VLC 进程并退出播放器宿主");
+            try { PostEscMsg("esc_hold_reset"); } catch { }
+            IntPtr vw = (_vlcHwnd != IntPtr.Zero && IsWindow(_vlcHwnd)) ? _vlcHwnd : FindVlcMainWindow();
+            uint pid = 0;
+            if (vw != IntPtr.Zero) { try { GWTP(vw, out pid); } catch { } }
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (pid != 0)
+                    {
+                        try
+                        {
+                            var p = System.Diagnostics.Process.GetProcessById((int)pid);
+                            try { p.CloseMainWindow(); } catch { }
+                            if (!p.WaitForExit(1000)) { try { p.Kill(); } catch { } }
+                        }
+                        catch { }
+                    }
+                    foreach (var vp in System.Diagnostics.Process.GetProcessesByName("vlc"))
+                    {
+                        try { vp.Kill(); } catch { }
+                    }
+                }
+                catch { }
+                try { BeginInvoke(new Action(() => { try { ExitHostBecauseVlcClosed("长按 Esc 满 5 秒主动关闭 VLC"); } catch { Environment.Exit(0); } })); } catch { Environment.Exit(0); }
+            });
+        }
+
         public void HideEmbed()
         {
             try
             {
                 _embedShown = false;
+                _userHiddenForCurrentVlc = true;
+                _pendingOpenIntent = false;
+                _lastVlcExitFocusUtc = DateTime.UtcNow;
+                if (_hkSuspended) { _hkSuspended = false; Log("收起播放器：解除快捷键录制保护并关闭键盘钩子拦截"); }
+                try { DetachLinkedQueues(); } catch { }
                 base.SetVisibleCore(false);
                 if (Handle != IntPtr.Zero) ShowWindow(Handle, SW_HIDE);
                 WriteState();
@@ -922,6 +1487,17 @@ namespace MusicPluginScreen
         {
             try
             {
+                _pendingOpenIntent = true;
+                _allowAutoLaunchVlc = true;
+                try
+                {
+                    if (Process.GetProcessesByName("vlc").Length == 0 && File.Exists(vlcExePath))
+                    {
+                        Process.Start(new ProcessStartInfo(vlcExePath, "--no-video-title-show") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Normal });
+                        Log("用户显式进入播放器：已启动 VLC 并等待自动内嵌");
+                    }
+                }
+                catch { }
                 if (!_embedded || !IsWindow(_vlcHwnd))
                 {
                     _vlcHwnd = FindVlcMainWindow();
@@ -934,11 +1510,14 @@ namespace MusicPluginScreen
                 }
                 _lastW = -1; _lastH = -1; _lastTop = -1;
                 _embedShown = true;
+                _userHiddenForCurrentVlc = false;
+                _pendingOpenIntent = false;
                 SyncEmbedBounds(true);
                 base.SetVisibleCore(true);
                 ShowWindow(Handle, SW_SHOW);
                 SyncEmbedBounds(true);
                 WriteState();
+                BeginInvoke(new Action(() => { ForceFocusWebViewNow(); }));
             }
             catch (Exception ex) { Log("ShowEmbed 异常: " + ex.Message); }
         }
@@ -976,10 +1555,260 @@ namespace MusicPluginScreen
         }
         public void ToggleFull() { TogglePlayScreen(); }
 
+        [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hWndParent, EnumProc lpEnumFunc, IntPtr lParam);
+        private delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+        private IntPtr FindWebViewRenderHwnd(IntPtr root)
+        {
+            IntPtr found = IntPtr.Zero;
+            if (root == IntPtr.Zero) return found;
+            EnumChildWindows(root, (h, l) =>
+            {
+                var sb = new StringBuilder(256); GetClassName(h, sb, 256);
+                if (sb.ToString() == "Chrome_RenderWidgetHostHWND") { found = h; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+        private bool IsHwndInFormTree(IntPtr h)
+        {
+            if (h == IntPtr.Zero || Handle == IntPtr.Zero) return false;
+            IntPtr p = h;
+            for (int i = 0; i < 20 && p != IntPtr.Zero; i++)
+            {
+                if (p == Handle || p == webView.Handle) return true;
+                p = GetParent(p);
+            }
+            return false;
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr afterChild, string cls, string title);
+        [DllImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] private static extern uint GWTP(IntPtr hWnd, out uint pid);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        private uint _linkedFgTid = 0, _linkedTargetTid = 0;
+        private volatile bool _docHasFocusFromPage = false;
+        private DateTime _lastWvFocusCallUtc = DateTime.MinValue;
+        private DateTime _hkLastKeyPostUtc = DateTime.MinValue;
+        [DllImport("user32.dll")] private static extern bool SetActiveWindow(IntPtr hWnd);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        private DateTime _lastFocusLogUtc = DateTime.MinValue;
+        private void ActivateVlcTopLevel()
+        {
+            try
+            {
+                if (_vlcHwnd == IntPtr.Zero || !IsWindow(_vlcHwnd) || !_embedShown) return;
+                if (IsIconic(_vlcHwnd)) ShowWindowAsync(_vlcHwnd, 9);
+                IntPtr fg = GetForegroundWindow();
+                if (fg != _vlcHwnd)
+                {
+                    uint fgPid = 0; uint fgTid = GWTP(fg, out fgPid);
+                    uint curTid = GetCurrentThreadId();
+                    bool a = (fgTid != 0 && fgTid != curTid) ? AttachThreadInput(curTid, fgTid, true) : false;
+                    try
+                    {
+                        BringWindowToTopNative(_vlcHwnd);
+                        SetForegroundWindow(_vlcHwnd);
+                    }
+                    finally { if (a) AttachThreadInput(curTid, fgTid, false); }
+                }
+            }
+            catch { }
+        }
+
+        private object _wvCtrlObj = null;
+        private System.Reflection.MethodInfo _wvMoveFocusMi = null;
+        private object _wvMoveFocusArgProgrammatic = null;
+        private bool _wvCtrlLookupDone = false;
+
+        private bool InvokeWebViewMoveFocus()
+        {
+            try
+            {
+                if (!_wvCtrlLookupDone)
+                {
+                    _wvCtrlLookupDone = true;
+                    foreach (var f in webView.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+                    {
+                        object val = null;
+                        try { val = f.GetValue(webView); } catch { }
+                        if (val == null) continue;
+                        var t = val.GetType();
+                        foreach (var m in t.GetMethods())
+                        {
+                            if (m.Name != "MoveFocus") continue;
+                            var ps = m.GetParameters();
+                            if (ps.Length == 1 && ps[0].ParameterType.IsEnum)
+                            {
+                                _wvCtrlObj = val;
+                                _wvMoveFocusMi = m;
+                                _wvMoveFocusArgProgrammatic = Enum.Parse(ps[0].ParameterType, "Programmatic");
+                                break;
+                            }
+                        }
+                        if (_wvMoveFocusMi != null) break;
+                    }
+                    Log("WebView2 控制器 MoveFocus 定位: " + (_wvMoveFocusMi != null ? ("成功 方法声明于 " + _wvMoveFocusMi.DeclaringType.FullName) : "未找到"));
+                }
+                if (_wvCtrlObj != null && _wvMoveFocusMi != null)
+                {
+                    _wvMoveFocusMi.Invoke(_wvCtrlObj, new object[] { _wvMoveFocusArgProgrammatic });
+                    return true;
+                }
+            }
+            catch (Exception ex) { Log("MoveFocus 调用异常: " + ex.Message); }
+            return false;
+        }
+
+        private void DetachLinkedQueues()
+        {
+            try
+            {
+                if (_linkedFgTid != 0 && _linkedTargetTid != 0)
+                {
+                    try { AttachThreadInput(_linkedFgTid, _linkedTargetTid, false); } catch { }
+                    Log("已解绑 VLC 与 WebView2 输入队列（播放器收起/关闭）");
+                }
+            }
+            catch { }
+            _linkedFgTid = 0; _linkedTargetTid = 0;
+        }
+
+        private void ForceFocusWebViewNow()
+        {
+            try
+            {
+                if (Handle == IntPtr.Zero || !IsWindowVisible(Handle) || !_embedShown) { if (_linkedFgTid != 0) DetachLinkedQueues(); return; }
+                if (overlayPanel != null && overlayPanel.Visible) return;
+
+                uint myPid = (uint)Process.GetCurrentProcess().Id;
+                IntPtr fg = GetForegroundWindow();
+                uint fgPid = 0;
+                uint fgTid = GWTP(fg, out fgPid);
+                var fcls = new StringBuilder(256); GetClassName(fg, fcls, 256);
+                if (fcls.ToString() == "#32768") return;
+
+                bool fgIsVlc = false;
+                if (_vlcHwnd != IntPtr.Zero)
+                {
+                    uint vp = 0; GWTP(_vlcHwnd, out vp);
+                    if (vp != 0 && fgPid == vp) fgIsVlc = true;
+                }
+                if (fgPid != myPid && !fgIsVlc) return;
+
+                IntPtr rh = _cachedRenderHwnd;
+                if (rh == IntPtr.Zero || !IsWindow(rh)) { rh = FindWebViewRenderHwnd(webView.Handle); _cachedRenderHwnd = rh; }
+                IntPtr target = rh != IntPtr.Zero ? rh : webView.Handle;
+
+                uint targetPid = 0;
+                uint targetTid = GWTP(target, out targetPid);
+                uint vlcTopPid = 0;
+                uint vlcTopTid = (_vlcHwnd != IntPtr.Zero && IsWindow(_vlcHwnd)) ? GWTP(_vlcHwnd, out vlcTopPid) : fgTid;
+                if (vlcTopTid == 0) vlcTopTid = fgTid;
+
+                // 持久绑定 VLC 顶层线程与 WebView2 浏览器 UI 线程输入队列（共享同一键盘焦点）
+                if (targetTid != 0 && vlcTopTid != 0 && targetTid != vlcTopTid)
+                {
+                    if (_linkedFgTid != vlcTopTid || _linkedTargetTid != targetTid)
+                    {
+                        if (_linkedFgTid != 0 && _linkedTargetTid != 0) { try { AttachThreadInput(_linkedFgTid, _linkedTargetTid, false); } catch { } }
+                        bool okLink = AttachThreadInput(vlcTopTid, targetTid, true);
+                        _linkedFgTid = okLink ? vlcTopTid : 0;
+                        _linkedTargetTid = okLink ? targetTid : 0;
+                        Log("持久绑定输入队列 VLC线程=" + vlcTopTid + " <-> WV2线程=" + targetTid + " ok=" + okLink);
+                    }
+                }
+
+                uint curTid = GetCurrentThreadId();
+                bool aCur = (targetTid != 0 && targetTid != curTid) ? AttachThreadInput(curTid, targetTid, true) : false;
+                try
+                {
+                    IntPtr curFoc = GetFocus();
+                    bool curIsChromeWnd = false;
+                    if (curFoc != IntPtr.Zero)
+                    {
+                        var sbC = new StringBuilder(128); GetClassName(curFoc, sbC, 128);
+                        if (sbC.ToString().StartsWith("Chrome_")) curIsChromeWnd = true;
+                    }
+                    // 只有焦点不在任何 Chromium 子窗口（如 Chrome_WidgetWin_1 / Chrome_RenderWidgetHostHWND）上时才设 SetFocus
+                    // MoveFocus 会把焦点放到 Chrome_WidgetWin_1，绝不能抢回 Chrome_RenderWidgetHostHWND 造成 hasFocus 来回抖动
+                    if (!curIsChromeWnd && curFoc != target)
+                    {
+                        SetFocus(target);
+                    }
+                    if (!_docHasFocusFromPage && (DateTime.UtcNow - _lastWvFocusCallUtc).TotalMilliseconds >= 2000)
+                    {
+                        _lastWvFocusCallUtc = DateTime.UtcNow;
+                        bool mfOk = InvokeWebViewMoveFocus();
+                        Log("WebContents 焦点恢复：MoveFocus(Programmatic) 结果=" + mfOk);
+                    }
+                    IntPtr afterFoc = GetFocus();
+                    if (afterFoc != IntPtr.Zero && (DateTime.UtcNow - _lastFocusLogUtc).TotalSeconds > 8)
+                    {
+                        _lastFocusLogUtc = DateTime.UtcNow;
+                        var sbA = new StringBuilder(128); GetClassName(afterFoc, sbA, 128);
+                        Log("当前 OS 焦点窗口=" + sbA + " 页面 hasFocus=" + _docHasFocusFromPage);
+                    }
+                }
+                finally
+                {
+                    if (aCur) AttachThreadInput(curTid, targetTid, false);
+                }
+            }
+            catch { }
+        }
+
+        private void EnsureWebViewKeyboardFocus()
+        {
+            var now = DateTime.UtcNow;
+            // 焦点正常在 Chromium 内时 600ms 检查一次即可且零 AttachThreadInput，杜绝每秒 8 次输入队列拆装打断滚轮
+            if ((now - _lastFocusCheckUtc).TotalMilliseconds < 600) return;
+            _lastFocusCheckUtc = now;
+            if ((now - _lastVlcExitFocusUtc).TotalMilliseconds < 1200) return;
+            try
+            {
+                IntPtr foc = GetFocus();
+                if (foc != IntPtr.Zero)
+                {
+                    var sb = new StringBuilder(128);
+                    GetClassName(foc, sb, 128);
+                    if (sb.ToString().StartsWith("Chrome_")) return; // 焦点本就在播放器里，绝不插手
+                }
+            }
+            catch { }
+            ForceFocusWebViewNow();
+        }
+
         protected override void WndProc(ref Message m)
         {
+            // WM_MOUSEACTIVATE：鼠标点进播放器客户区时，立即把键盘焦点转交 WebView2，避免停留在 VLC Qt 原生控件
+            if (m.Msg == 0x0021)
+            {
+                ActivateVlcTopLevel();
+                try { BeginInvoke(new Action(() => ForceFocusWebViewNow())); } catch { }
+                m.Result = new IntPtr(1); // MA_ACTIVATE：允许正常激活，不拦截后续鼠标消息
+                return;
+            }
+            // WM_PARENTNOTIFY：子窗口收到鼠标按下（左键 0x201 / 右键 0x204）
+            if (m.Msg == 0x0210 && (m.WParam.ToInt32() & 0xFFFF) != 0)
+            {
+                try { BeginInvoke(new Action(() => ForceFocusWebViewNow())); } catch { }
+            }
             if (m.Msg == WM_HOTKEY)
             {
+                if (_hkSuspended) return;
                 int id = m.WParam.ToInt32();
                 if (id == HOTKEY_ID_TOGGLE) { TogglePlayScreen(); return; }
                 if (id == HOTKEY_ID_ENTER) { EnterPlayer(); return; }
@@ -998,6 +1827,11 @@ namespace MusicPluginScreen
         {
             _closing = true;
             try { UnregisterAllHotkeys(); } catch { }
+            try { DetachLinkedQueues(); } catch { }
+            try { DetachLinkedQueues(); } catch { }
+            try { DetachLinkedQueues(); } catch { }
+            try { UnhookSizeFollow(); } catch { }
+            try { if (_fastSizeTimer != null) { _fastSizeTimer.Stop(); _fastSizeTimer.Dispose(); _fastSizeTimer = null; } } catch { }
             try { if (_embedTimer != null) { _embedTimer.Stop(); _embedTimer.Dispose(); _embedTimer = null; } } catch { }
             base.OnFormClosing(e);
         }
@@ -1024,20 +1858,20 @@ namespace MusicPluginScreen
 
     public class Program
     {
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
         [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
         [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+// removed duplicate IsWindow decl
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int c);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         delegate bool EnumProc(IntPtr h, IntPtr l);
 
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
+        
         private static IntPtr FindEmbedWindow(int targetPid)
         {
             IntPtr found = IntPtr.Zero;

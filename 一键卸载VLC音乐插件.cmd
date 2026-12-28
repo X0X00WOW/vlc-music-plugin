@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try {
     $sig = '[DllImport("kernel32.dll")] public static extern bool SetConsoleOutputCP(uint c); [DllImport("kernel32.dll")] public static extern bool SetConsoleCP(uint c);'
-    $t = Add-Type -MemberDefinition $sig -Name 'CPOneClickAgg' -Namespace Win32 -PassThru
+    $t = Add-Type -MemberDefinition $sig -Name 'CPOneClickV5' -Namespace Win32 -PassThru
     $t::SetConsoleOutputCP(65001) | Out-Null
     $t::SetConsoleCP(65001) | Out-Null
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -29,13 +29,6 @@ function Wait-Enter {
     Say "按回车键关闭本窗口..." 11
     try { [void][Console]::In.ReadLine() } catch {}
 }
-function Show-VlcRunningNotice {
-    $vp = Get-Process -Name vlc -ErrorAction SilentlyContinue
-    if ($vp) {
-        Say "[提示] 检测到 VLC 正在运行：无需强制关闭音乐。" 14
-        Say "       若是从旧版覆盖安装，装完后在 VLC 点一次「工具 → 插件和扩展 → 重新加载扩展」即可刷新顶部菜单对号（音乐不中断）。" 14
-    }
-}
 function Write-Utf8NoBom([string]$Path, [string]$Text) {
     $dir = Split-Path $Path -Parent
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Force -Path $dir }
@@ -44,6 +37,13 @@ function Write-Utf8NoBom([string]$Path, [string]$Text) {
 
 $script:HTTP_PORT = '18089'
 $script:HTTP_PASS = 'vlcMusicAgg2026'
+$script:IsSandbox = -not [string]::IsNullOrWhiteSpace($env:MUSIC_TEST_APPDATA_VLC)
+
+function Get-VlcConfigRoot {
+    if ($script:IsSandbox) { return $env:MUSIC_TEST_APPDATA_VLC.TrimEnd('\') }
+    return (Join-Path $env:APPDATA 'vlc')
+}
+function Get-VlcLuaRoot { return (Join-Path (Get-VlcConfigRoot) 'lua') }
 
 function Get-VlcInstallDir {
     if ($env:VLC_INSTALL_DIR -and (Test-Path -LiteralPath $env:VLC_INSTALL_DIR)) { return $env:VLC_INSTALL_DIR }
@@ -90,18 +90,17 @@ function Ensure-WebView2Runtime {
         Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
         Say "  [运行库] WebView2 Runtime 安装完成" 10
     } catch {
-        Say ("  [警告] WebView2 自动安装未完成：" + $_.Exception.Message + "；如打不开播放屏请手动安装微软 WebView2 Runtime。") 12
+        Say ("  [警告] WebView2 自动安装未完成：" + $_.Exception.Message) 12
     }
 }
 
 function Set-VlcrcInstall {
-    $rcDir = Join-Path $env:APPDATA 'vlc'
+    $rcDir = Get-VlcConfigRoot
     if (-not (Test-Path -LiteralPath $rcDir)) { $null = New-Item -ItemType Directory -Force -Path $rcDir }
     $rc = Join-Path $rcDir 'vlcrc'
     if (-not (Test-Path -LiteralPath $rc)) { Write-Utf8NoBom $rc "" }
     $bak = Join-Path $rcDir 'vlcrc.bak-before-netease-setup'
     if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $rc -Destination $bak -Force }
-
     $rawLines = [System.IO.File]::ReadAllLines($rc, [System.Text.Encoding]::UTF8)
     $extraList = @()
     $out = New-Object System.Collections.Generic.List[string]
@@ -125,17 +124,16 @@ function Set-VlcrcInstall {
     $out.Add('http-port=' + $script:HTTP_PORT)
     $out.Add('http-host=127.0.0.1')
     Write-Utf8NoBom $rc (($out.ToArray() -join "`r`n") + "`r`n")
-    Say "  [配置] 已写入本地播放屏服务设置（仅监听 127.0.0.1，带密码保护）" 10
+    Say "  [配置] 已写入 VLC 本地播放服务设置（仅监听 127.0.0.1，带密码保护，保留原有其它配置）" 10
 }
 
 function Set-VlcrcUninstall {
-    $rc = Join-Path $env:APPDATA 'vlc\vlcrc'
+    $rc = Join-Path (Get-VlcConfigRoot) 'vlcrc'
     if (-not (Test-Path -LiteralPath $rc)) { return }
     $rawLines = [System.IO.File]::ReadAllLines($rc, [System.Text.Encoding]::UTF8)
     $out = New-Object System.Collections.Generic.List[string]
     $changed = $false
     foreach ($l in $rawLines) {
-        if ($l -match '^\s*#?\s*(http-password|http-port|http-host)\s*=\s*' + [regex]::Escape($script:HTTP_PASS)) { $changed = $true; continue }
         if ($l -match ('^\s*http-(password|port|host)\s*=\s*(' + $script:HTTP_PASS + '|' + $script:HTTP_PORT + '|127\.0\.0\.1)\s*$')) { $changed = $true; continue }
         if ($l -match '^\s*#?\s*extraintf\s*=') {
             $v = ($l -replace '^\s*#?\s*extraintf\s*=\s*', '')
@@ -149,147 +147,251 @@ function Set-VlcrcUninstall {
         }
         $out.Add($l)
     }
-    if ($changed) { Write-Utf8NoBom $rc (($out.ToArray() -join "`r`n") + "`r`n"); Say "  [还原] 已还原 VLC 网络接口配置" 10 }
+    if ($changed) { Write-Utf8NoBom $rc (($out.ToArray() -join "`r`n") + "`r`n"); Say "  [还原] 已还原本插件写入的 VLC 网络接口配置" 10 }
 }
 
 function Stop-MusicHost {
+    if ($script:IsSandbox) { return }
     Get-Process -Name MusicScreen -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
-}
-
-function Set-HostAutoStart([string]$exePath) {
+    Start-Sleep -Milliseconds 500
     try {
-        $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
-        if (-not (Test-Path -LiteralPath $startup)) { New-Item -ItemType Directory -Force -Path $startup | Out-Null }
-        $lnk = Join-Path $startup 'MusicPlayerPlugin.lnk'
-        $ws = New-Object -ComObject WScript.Shell
-        $sc = $ws.CreateShortcut($lnk)
-        $sc.TargetPath = $exePath
-        $sc.Arguments = '/hidden'
-        $sc.WindowStyle = 7
-        $sc.Description = '音乐聚合播放器后台热键驻留'
-        $sc.Save()
-        Say "  [驻留] 已设置开机后台驻留（任务栏无多余图标，全局热键始终在线）" 10
-    } catch {
-        Say ("  [提示] 开机驻留快捷方式创建跳过：" + $_.Exception.Message) 14
-    }
+        $procs = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue
+        foreach ($p in $procs) {
+            if ($p.CommandLine -and $p.CommandLine.Contains('http\music\client\wv2data')) {
+                Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+        }
+    } catch {}
+    Start-Sleep -Milliseconds 300
 }
 
-function Remove-HostAutoStart {
+function Remove-HostAutoStartAndShortcuts {
+    if ($script:IsSandbox) { return }
     try {
         $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\MusicPlayerPlugin.lnk'
         if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue }
     } catch {}
+    try {
+        foreach ($desk in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'))) {
+            if (-not $desk) { continue }
+            foreach ($n in @('音乐聚合播放器.lnk', 'VLC音乐插件.lnk', 'Music聚合播放器.lnk')) {
+                $p = Join-Path $desk $n
+                if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+            }
+        }
+    } catch {}
 }
 
-function Write-ApiTemplate([string]$musicDir) {
-    $apiCode = @'
-<?vlc
-if _GET.action == "ext_wake" then
-    local ok1, ret1 = pcall(function()
-        if vlc.object and vlc.object.playlist and vlc.var and vlc.var.trigger_callback then
-            local pl = vlc.object.playlist()
-            if pl then return vlc.var.trigger_callback(pl, "item-change") end
-            return "no_playlist_obj"
-        end
-        return "no_api"
-    end)
-    if ok1 and ret1 ~= "no_playlist_obj" and ret1 ~= "no_api" then
-        print('{"ok":true}')
-    else
-        print('{"ok":false,"detail":"' .. tostring(ret1):gsub('"', '') .. '"}')
-    end
-    return
-end
-if _GET.action == "cover_img" then
-    local fname = tostring(_GET.name or "")
-    if fname:match("^cov_[%d]+_[%d]+%.jpg$") or fname:match("^cov_[%d]+_[%d]+%.png$") then
-        local fp = vlc.config.configdir() .. "/lua/http/music/cover_cache/" .. fname
-        local f = nil
-        if vlc.io and vlc.io.open then local okf, rf = pcall(vlc.io.open, fp, "rb"); if okf then f = rf end end
-        if not f then local okf2, rf2 = pcall(io.open, fp, "rb"); if okf2 then f = rf2 end end
-        if f then
-            local data = f:read(16777216)
-            f:close()
-            if data and #data > 0 then
-                print(data)
-                return
-            end
-        end
-    end
-    print('{"ok":false,"msg":"cover not found"}')
-    return
-end
-local paths = {
-    vlc.config.configdir() .. "/lua/modules/netease_api.lua",
+function Expand-B64FileIfNeeded([string]$srcDir, [string]$clientDir, [string]$fileName) {
+    $dst = Join-Path $clientDir $fileName
+    $one = Join-Path $srcDir ($fileName + '.b64')
+    $b64 = $null
+    if (Test-Path -LiteralPath $one) {
+        $b64 = ([System.IO.File]::ReadAllText($one)).Trim()
+    } else {
+        $chunks = @(Get-ChildItem -LiteralPath $srcDir -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($fileName + '.b64.*') } | Sort-Object Name)
+        if ($chunks.Count -gt 0) {
+            $sb = New-Object System.Text.StringBuilder
+            foreach ($c in $chunks) { [void]$sb.Append(([System.IO.File]::ReadAllText($c.FullName)).Trim()) }
+            $b64 = $sb.ToString()
+        }
+    }
+    if ($b64) {
+        $bytes = [Convert]::FromBase64String($b64)
+        [System.IO.File]::WriteAllBytes($dst, $bytes)
+        Say ("  [还原] 已还原组件 " + $fileName + "（" + $bytes.Length + " 字节）") 10
+        return $true
+    }
+    return $false
 }
-pcall(function()
-    for _, d in ipairs(vlc.config.datadir_list("modules") or {}) do
-        paths[#paths + 1] = d .. "/netease_api.lua"
-    end
-end)
-local found = nil
-for _, p in ipairs(paths) do
-    local f = io.open(p, "rb")
-    if f then f:close(); found = p; break end
-end
-if not found then
-    print('{"ok":false,"msg":"netease_api.lua not found"}')
-else
-    if _GET.reload == "1" or not _G.__netease_api_mod then
-        if _GET.reload == "1" then
-            package.loaded["netease_lib"] = nil
-            package.loaded["netease_api"] = nil
-        end
-        local chunk, err = loadfile(found)
-        if not chunk then
-            print('{"ok":false,"msg":"loadfile error"}')
-        else
-            local ok_m, m = pcall(chunk)
-            if not ok_m then
-                print('{"ok":false,"msg":"module init error"}')
-            else
-                _G.__netease_api_mod = m
-            end
-        end
-    end
-    local mod = _G.__netease_api_mod
-    if mod then
-        local lib_dir = found:match("^(.*)[/\\][^/\\]+$")
-        if not package.path:find(lib_dir, 1, true) then
-            package.path = lib_dir .. "/?.lua;" .. package.path
-        end
-        local lib = require "netease_lib"
-        local ok, res = pcall(mod.handle, _GET)
-        if not ok then res = { ok = false, msg = "handler error: " .. tostring(res) } end
-        local ok_e, enc = pcall(lib.json_encode, res)
-        if ok_e and type(enc) == "string" then print(enc)
-        else print('{"ok":false,"msg":"json encode failed"}') end
-    end
-end
-?>
-'@
-    Write-Utf8NoBom (Join-Path $musicDir 'api.json') ($apiCode -replace "`r?`n", "`r`n")
+
+function Compile-MusicScreen([string]$clientDir) {
+    $cs = Join-Path $clientDir 'MusicScreen.cs'
+    $exe = Join-Path $clientDir 'MusicScreen.exe'
+    $cscCands = @(
+        (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'),
+        (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe')
+    )
+    $csc = $null
+    foreach ($c in $cscCands) { if (Test-Path -LiteralPath $c) { $csc = $c; break } }
+    if (-not $csc) { throw "未找到 Windows 自带 .NET Framework C# 编译器 csc.exe，无法编译内嵌宿主。" }
+    $tmpOut = $exe + '.build'
+    if (Test-Path -LiteralPath $tmpOut) { Remove-Item -LiteralPath $tmpOut -Force -ErrorAction SilentlyContinue }
+    $refs = @(
+        '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
+        '/reference:System.Windows.Forms.dll', '/reference:System.Web.Extensions.dll',
+        ('/reference:' + (Join-Path $clientDir 'Microsoft.Web.WebView2.Core.dll')),
+        ('/reference:' + (Join-Path $clientDir 'Microsoft.Web.WebView2.WinForms.dll'))
+    )
+    $args = @('/nologo', '/target:winexe', '/platform:x64', '/codepage:65001', ('/out:' + $tmpOut)) + $refs + @($cs)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $csc
+    $psi.Arguments = ($args | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEnd()
+    $se = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $tmpOut)) {
+        throw ("编译内嵌宿主失败：" + $so + " " + $se)
+    }
+    Copy-Item -LiteralPath $tmpOut -Destination $exe -Force
+    Remove-Item -LiteralPath $tmpOut -Force -ErrorAction SilentlyContinue
+    Say ("  [编译] 已使用系统自带编译器生成最新内嵌宿主 MusicScreen.exe（" + (Get-Item -LiteralPath $exe).Length + " 字节）") 10
+}
+
+function Set-CustomLuaBoot([string]$pkgCustomLua) {
+    $httpDir = Join-Path (Get-VlcLuaRoot) 'http'
+    if (-not (Test-Path -LiteralPath $httpDir)) { $null = New-Item -ItemType Directory -Force -Path $httpDir }
+    $dst = Join-Path $httpDir 'custom.lua'
+    $rawBlock = [System.IO.File]::ReadAllText($pkgCustomLua, [System.Text.Encoding]::UTF8)
+    $bm = [regex]::Match($rawBlock, '(?s)-- >>> MusicAgg Boot Block.*?-- <<< MusicAgg Boot Block[^\r\n]*<<<')
+    if (-not $bm.Success) { throw "custom.lua 模板缺少 MusicAgg Boot Block 标记" }
+    $blockText = $bm.Value
+
+    if (Test-Path -LiteralPath $dst) {
+        $bak = $dst + '.bak-before-musicagg'
+        if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $dst -Destination $bak -Force }
+        $existing = [System.IO.File]::ReadAllText($dst, [System.Text.Encoding]::UTF8)
+        $cleaned = [regex]::Replace($existing, '(?s)\r?\n*-- >>> MusicAgg Boot Block.*?-- <<< MusicAgg Boot Block[^\r\n]*<<<', '')
+        Write-Utf8NoBom $dst ($cleaned.TrimEnd() + "`r`n`r`n" + $blockText + "`r`n")
+    } else {
+        $stock = [System.IO.File]::ReadAllText($pkgCustomLua, [System.Text.Encoding]::UTF8)
+        Write-Utf8NoBom $dst $stock
+    }
+    Say "  [内嵌引导] 已幂等写入 VLC 自动内嵌启动块（双击原版 VLC 即自动内嵌，无需桌面图标或后台常驻）" 10
+}
+
+function Remove-CustomLuaBoot {
+    $dst = Join-Path (Get-VlcLuaRoot) 'http\custom.lua'
+    if (-not (Test-Path -LiteralPath $dst)) { return }
+    $existing = [System.IO.File]::ReadAllText($dst, [System.Text.Encoding]::UTF8)
+    $cleaned = [regex]::Replace($existing, '(?s)\r?\n*-- >>> MusicAgg Boot Block.*?-- <<< MusicAgg Boot Block[^\r\n]*<<<', '')
+    Write-Utf8NoBom $dst ($cleaned.TrimEnd() + "`r`n")
+}
+
+function Sync-DirChildren([string]$src, [string]$dst) {
+    if (-not (Test-Path -LiteralPath $src)) { return }
+    if (-not (Test-Path -LiteralPath $dst)) { $null = New-Item -ItemType Directory -Force -Path $dst }
+    foreach ($item in Get-ChildItem -LiteralPath $src -Force) {
+        $target = Join-Path $dst $item.Name
+        if ($item.PSIsContainer) {
+            Sync-DirChildren $item.FullName $target
+        } else {
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
+function Find-PythonW {
+    $cands = @()
+    if ($env:VLC_MUSIC_PYTHONW) { $cands += $env:VLC_MUSIC_PYTHONW }
+    $cands += @(
+        'C:\Python315\pythonw.exe',
+        'C:\Python314\pythonw.exe',
+        'C:\Python313\pythonw.exe',
+        'C:\Python312\pythonw.exe',
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python315\pythonw.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python314\pythonw.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\pythonw.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\pythonw.exe')
+    )
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
+    try {
+        $g = Get-Command pythonw.exe -ErrorAction SilentlyContinue
+        if ($g -and $g.Source -and -not $g.Source.Contains('\WindowsApps\')) { return $g.Source }
+    } catch {}
+    return $null
+}
+
+function Invoke-PythonExeFromPythonW([string]$pythonw, [string]$argLine) {
+    $pyExe = $pythonw -replace 'pythonw\.exe$', 'python.exe'
+    $exe = if (Test-Path -LiteralPath $pyExe) { $pyExe } else { $pythonw }
+    $tmpOut = Join-Path $env:TEMP ('music_py_check_' + [Guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        $p = Start-Process -FilePath $exe -ArgumentList $argLine -Wait -PassThru -NoNewWindow -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpOut
+        $txt = if (Test-Path -LiteralPath $tmpOut) { [System.IO.File]::ReadAllText($tmpOut) } else { '' }
+        return @{ ExitCode = $p.ExitCode; Output = $txt }
+    } catch {
+        return @{ ExitCode = 1; Output = $_.Exception.Message }
+    } finally {
+        if (Test-Path -LiteralPath $tmpOut) { Remove-Item -LiteralPath $tmpOut -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Ensure-NeuralTTSServer([string]$clientDst) {
+    if ($env:MUSIC_SKIP_TTS -eq '1' -or $script:IsSandbox) { return }
+    try {
+        $pyw = Find-PythonW
+        if (-not $pyw) {
+            Say "  [语音服务] 未检测到 Python，正在自动安装微软官方 Python 3.12（供神经音色彩蛋使用，不影响听歌主功能）..." 14
+            $inst = Join-Path $env:TEMP 'python-3.12.10-amd64.exe'
+            Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' -OutFile $inst -UseBasicParsing -TimeoutSec 180
+            Start-Process -FilePath $inst -ArgumentList '/quiet','InstallAllUsers=0','PrependPath=0','Include_test=0','Include_doc=0' -Wait
+            Remove-Item -LiteralPath $inst -Force -ErrorAction SilentlyContinue
+            $pyw = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\pythonw.exe'
+        }
+        if (-not (Test-Path -LiteralPath $pyw)) { throw "未找到可用的 pythonw.exe" }
+
+        $ttsDeps = Join-Path $clientDst 'tts_deps'
+        if (-not (Test-Path -LiteralPath $ttsDeps)) { $null = New-Item -ItemType Directory -Force -Path $ttsDeps }
+        $ttsPy = Join-Path $clientDst 'neural_tts_server.py'
+        $checkCode = "import sys; sys.path.insert(0, r'$ttsDeps'); import edge_tts, aiohttp; print('EDGE_OK')"
+        $chk = Invoke-PythonExeFromPythonW $pyw ("-c `"" + $checkCode + "`"")
+        if ($chk.Output -notmatch 'EDGE_OK') {
+            Say "  [语音服务] 正在为当前 Python 版本匹配安装 edge-tts 神经语音依赖（一次性，约 20~60 秒）..." 14
+            $null = Invoke-PythonExeFromPythonW $pyw ("-m pip install --disable-pip-version-check --upgrade --target `"" + $ttsDeps + "`" edge-tts")
+        }
+
+        # 停掉旧的 neural_tts_server.py 进程（不动其它 python 进程）
+        try {
+            $oldPy = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('neural_tts_server.py') }
+            foreach ($op in $oldPy) { Stop-Process -Id $op.ProcessId -Force -ErrorAction SilentlyContinue }
+        } catch {}
+        Start-Sleep -Milliseconds 500
+
+        # 开机自启注册表（只保留语音+拉起守护，不建桌面图标、不建任务栏常驻播放器）
+        $rk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        Set-ItemProperty -Path $rk -Name 'VLCMusicNeuralTTS' -Value ('"' + $pyw + '" "' + $ttsPy + '"') -Force
+        Write-Utf8NoBom (Join-Path $clientDst 'pythonw_path.txt') $pyw
+
+        Start-Process -FilePath $pyw -ArgumentList ('"' + $ttsPy + '"') -WindowStyle Hidden
+        $okPing = $false
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+                $r = Invoke-RestMethod -Uri 'http://127.0.0.1:18090/ping' -TimeoutSec 2
+                if ($r -and $r.ok) { $okPing = $true; break }
+            } catch {}
+        }
+        if ($okPing) { Say "  [语音服务] 本地神经语音与一体拉起守护已就绪 (127.0.0.1:18090)" 10 }
+        else { Say "  [提示] 语音服务首次预热较慢，彩蛋朗读会自动使用在线语音兜底，不影响播放。" 11 }
+    } catch {
+        Say ("  [提示] 神经语音服务配置跳过：" + $_.Exception.Message + "（不影响音乐播放，彩蛋会自动走在线语音兜底）") 11
+    }
 }
 
 function Install-FromDir([string]$pkgDir) {
-    foreach ($req in @('netease_lib.lua', 'netease_api.lua', 'netease_player.lua', 'music_player.html')) {
+    foreach ($req in @('modules\netease_lib.lua', 'modules\netease_api.lua', 'extensions\netease_player.lua', 'music\index.html', 'music\api.json', 'client\MusicScreen.cs', 'client\neural_tts_server.py', 'client\launch_hidden.vbs', 'custom.lua')) {
         if (-not (Test-Path -LiteralPath (Join-Path $pkgDir $req))) { throw "安装包缺少必要文件：$req" }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $pkgDir 'client\MusicScreen.exe'))) { throw "安装包缺少宿主组件 client\MusicScreen.exe" }
 
-    Ensure-WebView2Runtime
+    if (-not $script:IsSandbox -and $env:MUSIC_SKIP_RUNTIME_CHECK -ne '1') { Ensure-WebView2Runtime }
 
-    # 覆盖安装前必须先停掉正在后台驻留的宿主，否则 exe 被占用会导致复制失败
+    # 升级前先清掉旧版后台驻留宿主，防止 exe/dll 被占用导致复制失败
     Stop-MusicHost
 
-    $luaRoot = Join-Path $env:APPDATA 'vlc\lua'
+    $luaRoot = Get-VlcLuaRoot
     $extDir = Join-Path $luaRoot 'extensions'
     $modDir = Join-Path $luaRoot 'modules'
     $intDir = Join-Path $luaRoot 'intf'
     $httpDir = Join-Path $luaRoot 'http'
     $musicDir = Join-Path $httpDir 'music'
-    foreach ($d in @($extDir, $modDir, $intDir, $musicDir)) {
+    $clientDst = Join-Path $musicDir 'client'
+    foreach ($d in @($extDir, $modDir, $intDir, $httpDir, $musicDir, $clientDst)) {
         if (-not (Test-Path -LiteralPath $d)) { $null = New-Item -ItemType Directory -Force -Path $d }
     }
 
@@ -302,115 +404,110 @@ function Install-FromDir([string]$pkgDir) {
         (Join-Path $extDir 'netease_uninstall.lua'),
         (Join-Path $intDir 'netease_ticker.lua')
     )
-    $removedOld = 0
     foreach ($f in $legacy) {
-        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue; $removedOld++ }
+        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
-    if ($removedOld -gt 0) { Say ("  [升级合并] 已清理旧版 " + $removedOld + " 个分散插件文件，合并为单一聚合入口") 11 }
 
-    # 2) 安装模块与唯一扩展入口
-    Copy-Item -LiteralPath (Join-Path $pkgDir 'netease_lib.lua') -Destination (Join-Path $modDir 'netease_lib.lua') -Force
-    Copy-Item -LiteralPath (Join-Path $pkgDir 'netease_api.lua') -Destination (Join-Path $modDir 'netease_api.lua') -Force
-    Copy-Item -LiteralPath (Join-Path $pkgDir 'netease_player.lua') -Destination (Join-Path $extDir 'netease_player.lua') -Force
-    Say "  [核心] 已安装共享核心库、后端接口与「音乐聚合播放器」对号菜单扩展" 10
+    # 2) 后端模块、扩展、页面、HTTP API 模板（完整部署现行 api.json，绝不退回旧残缺模板）
+    Copy-Item -LiteralPath (Join-Path $pkgDir 'modules\netease_lib.lua') -Destination (Join-Path $modDir 'netease_lib.lua') -Force
+    Copy-Item -LiteralPath (Join-Path $pkgDir 'modules\netease_api.lua') -Destination (Join-Path $modDir 'netease_api.lua') -Force
+    Copy-Item -LiteralPath (Join-Path $pkgDir 'extensions\netease_player.lua') -Destination (Join-Path $extDir 'netease_player.lua') -Force
+    Copy-Item -LiteralPath (Join-Path $pkgDir 'music\index.html') -Destination (Join-Path $musicDir 'index.html') -Force
+    Copy-Item -LiteralPath (Join-Path $pkgDir 'music\api.json') -Destination (Join-Path $musicDir 'api.json') -Force
+    Say "  [核心] 已安装多源核心库、聚合后端 API（含推荐新歌刷新）与「视图 → 音乐聚合播放器」单一菜单扩展" 10
 
-    # 3) 部署播放屏页面与专属内嵌宿主
-    Copy-Item -LiteralPath (Join-Path $pkgDir 'music_player.html') -Destination (Join-Path $musicDir 'index.html') -Force
-    $clientSrc = Join-Path $pkgDir 'client'
-    $clientDst = Join-Path $musicDir 'client'
-    if (-not (Test-Path -LiteralPath $clientDst)) { New-Item -ItemType Directory -Path $clientDst -Force | Out-Null }
-    foreach ($cf in @('MusicScreen.exe','MusicScreen.cs','launch_hidden.vbs','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','app.ico')) {
-        $cfp = Join-Path $clientSrc $cf
-        if (Test-Path -LiteralPath $cfp) { Copy-Item -LiteralPath $cfp -Destination (Join-Path $clientDst $cf) -Force }
+    # 3) 宿主客户端：源码与脚本 + 二进制（包内有直接用；否则还原 .b64 并用 csc.exe 编译）
+    foreach ($cf in @('MusicScreen.cs', 'launch_hidden.vbs', 'neural_tts_server.py')) {
+        Copy-Item -LiteralPath (Join-Path $pkgDir ('client\' + $cf)) -Destination (Join-Path $clientDst $cf) -Force
     }
-    Write-ApiTemplate $musicDir
-    $rootIdx = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>音乐聚合播放器</title></head><body style="background:#0d1668"><script>location.href="/music/";</script></body></html>'
-    Write-Utf8NoBom (Join-Path $httpDir 'index.html') $rootIdx
-    Say "  [播放屏] YesPlayMusic 深蓝播放屏与内嵌宿主（自适应铺满/留菜单栏）已部署" 10
+    $pkgClient = Join-Path $pkgDir 'client'
+    foreach ($bin in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', 'app.ico')) {
+        $srcBin = Join-Path $pkgClient $bin
+        if (Test-Path -LiteralPath $srcBin) {
+            Copy-Item -LiteralPath $srcBin -Destination (Join-Path $clientDst $bin) -Force
+        } else {
+            $okDec = Expand-B64FileIfNeeded $pkgClient $clientDst $bin
+            if (-not $okDec) { throw "安装包缺少组件 $bin（且无 .b64 可还原）" }
+        }
+    }
+    $srcExe = Join-Path $pkgClient 'MusicScreen.exe'
+    if (Test-Path -LiteralPath $srcExe) {
+        Copy-Item -LiteralPath $srcExe -Destination (Join-Path $clientDst 'MusicScreen.exe') -Force
+    } else {
+        Compile-MusicScreen $clientDst
+    }
 
-    # 4) 同步 VLC 原生 HTTP 资源（保留原生 requests 接口可用）
+    $srcTtsDeps = Join-Path $pkgClient 'tts_deps'
+    if (Test-Path -LiteralPath $srcTtsDeps) {
+        Sync-DirChildren $srcTtsDeps (Join-Path $clientDst 'tts_deps')
+        Say "  [离线组件] 已部署随包预置的 edge-tts 语音依赖库" 10
+    }
+
+    # 根 http/index.html 跳转页
+    $httpIdxSrc = Join-Path $pkgDir 'http_index.html'
+    $httpIdxDst = Join-Path $httpDir 'index.html'
+    if (Test-Path -LiteralPath $httpIdxSrc) { Copy-Item -LiteralPath $httpIdxSrc -Destination $httpIdxDst -Force }
+    else { Write-Utf8NoBom $httpIdxDst '<!DOCTYPE html><html><head><meta charset="utf-8"><title>音乐聚合播放器</title></head><body style="background:#0d1668"><script>location.href="/music/";</script></body></html>' }
+
+    # 4) custom.lua 幂等合并自动内嵌引导（不覆盖用户其它 custom.lua 内容）
+    Set-CustomLuaBoot (Join-Path $pkgDir 'custom.lua')
+
+    # 5) 同步 VLC 原生 HTTP 静态资源（避免嵌套成 css/css、requests/requests，绝不覆盖我们的 index.html/music/custom.lua）
     $vlcDir = Get-VlcInstallDir
     if ($vlcDir) {
         $srcHttp = Join-Path $vlcDir 'lua\http'
         if (Test-Path -LiteralPath $srcHttp) {
             foreach ($item in Get-ChildItem -LiteralPath $srcHttp -Force) {
-                if ($item.Name -eq 'index.html' -or $item.Name -eq 'music') { continue }
-                $destItem = Join-Path $httpDir $item.Name
-                if ($item.PSIsContainer) {
-                    Copy-Item -LiteralPath $item.FullName -Destination $destItem -Recurse -Force -ErrorAction SilentlyContinue
-                } else {
-                    Copy-Item -LiteralPath $item.FullName -Destination $destItem -Force -ErrorAction SilentlyContinue
-                }
+                if ($item.Name -in @('index.html', 'music', 'custom.lua')) { continue }
+                if ($item.PSIsContainer) { Sync-DirChildren $item.FullName (Join-Path $httpDir $item.Name) }
+                else { Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $httpDir $item.Name) -Force }
             }
         }
     }
 
-    # 5) 写入 vlcrc 配置、开机驻留快捷方式
+    # 6) vlcrc 配置 + 清理旧版常驻/桌面快捷方式（不新建桌面图标与开机后台播放器）
     Set-VlcrcInstall
-    $exeDst = Join-Path $clientDst 'MusicScreen.exe'
-    Set-HostAutoStart $exeDst
+    Remove-HostAutoStartAndShortcuts
 
-    # 6) 立即启动后台 /hidden 驻留（不弹界面），若 VLC 正在运行则顺手热重载后端模块
-    try {
-        Start-Process -FilePath $exeDst -ArgumentList '/hidden'
-        Start-Sleep -Seconds 2
-    } catch {}
-    $pair = ':vlcMusicAgg2026'
-    $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($pair))
-    try {
-        $null = Invoke-RestMethod -Uri ("http://127.0.0.1:" + $script:HTTP_PORT + "/music/api.json?action=ping&reload=1") -Headers @{ Authorization = "Basic $basic" } -TimeoutSec 5
-        Say "  [热更新] 已热重载 VLC 后端模块，无需重启音乐" 10
-    } catch {
-        Say "  [提示] VLC 当前未在运行（或未开启 HTTP），下次启动 VLC 时自动加载最新模块。" 11
-    }
-}
-
-function Get-OnlinePackageDir {
-    $workDir = Join-Path $env:TEMP ('vlc_music_agg_' + [Guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Force -Path $workDir
-    $zip = Join-Path $workDir 'pkg.zip'
-    $urls = @(
-        'https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip',
-        'https://ghfast.top/https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip',
-        'https://gh-proxy.com/https://github.com/X0X00WOW/vlc-music-plugin/archive/refs/heads/main.zip'
-    )
-    $downloaded = $false
-    foreach ($u in $urls) {
-        Say ("  正在下载最新聚合插件包：" + $u.Substring(0, [Math]::Min(46, $u.Length)) + "...") 11
-        for ($i = 1; $i -le 2; $i++) {
+    # 7) 语音与一体拉起守护 + 热重载/拉起宿主
+    Ensure-NeuralTTSServer $clientDst
+    if (-not $script:IsSandbox) {
+        $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(':' + $script:HTTP_PASS))
+        $vp = Get-Process -Name vlc -ErrorAction SilentlyContinue
+        if ($vp) {
             try {
-                Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'Mozilla/5.0' } -TimeoutSec 90
-                if ((Test-Path -LiteralPath $zip) -and (Get-Item -LiteralPath $zip).Length -gt 10240) { $downloaded = $true; break }
-            } catch { Start-Sleep -Seconds 1 }
+                $null = Invoke-RestMethod -Uri ("http://127.0.0.1:" + $script:HTTP_PORT + "/music/api.json?action=ping&reload=1") -Headers @{ Authorization = "Basic $basic" } -TimeoutSec 8
+                Say "  [热更新] 已在运行中的 VLC 内热重载后端模块（音乐不中断）" 10
+            } catch {
+                Say "  [提示] VLC 正在运行但 HTTP 尚未就绪；重启一次原版 VLC 即可自动启用内嵌播放器。" 11
+            }
+            try {
+                $null = Invoke-RestMethod -Uri 'http://127.0.0.1:18090/launch_host?mode=open' -TimeoutSec 8
+            } catch {}
+        } else {
+            Say "  [一体模式] 下次直接双击原版 VLC 即自动内嵌打开；关闭 VLC 时播放器与内核全部自动退出。" 11
         }
-        if ($downloaded) { break }
     }
-    if (-not $downloaded) { Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue; throw "下载插件包失败，请检查网络是否能访问 GitHub 后重试。" }
-    $dest = Join-Path $workDir 'src'
-    Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
-    $pkgDir = Join-Path $dest 'vlc-music-plugin-main'
-    if (-not (Test-Path -LiteralPath (Join-Path $pkgDir 'netease_lib.lua'))) { throw "下载解压后的包文件不完整。" }
-    return @{ WorkDir = $workDir; PkgDir = $pkgDir }
 }
 
-function Invoke-CoreInstall([string]$localDir, [switch]$ForceOnline) {
-    if (-not $ForceOnline -and $localDir -and (Test-Path -LiteralPath (Join-Path $localDir 'client\MusicScreen.exe')) -and (Test-Path -LiteralPath (Join-Path $localDir 'music_player.html'))) {
-        Install-FromDir $localDir
-        return
-    }
-    if (-not $ForceOnline -and $localDir -and (Test-Path -LiteralPath (Join-Path $localDir 'netease_lib.lua'))) {
-        Say "  [提示] 当前目录不是完整离线包，自动切换为联网下载完整包安装..." 14
-    }
-    $pkg = Get-OnlinePackageDir
-    try { Install-FromDir $pkg.PkgDir } finally {
-        Remove-Item -LiteralPath $pkg.WorkDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
+
+function Stop-NeuralTTS {
+    if ($script:IsSandbox) { return }
+    try {
+        $procs = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('neural_tts_server.py') }
+        foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {}
 }
 
 function Invoke-CoreUninstall {
     Stop-MusicHost
-    Remove-HostAutoStart
-    $luaRoot = Join-Path $env:APPDATA 'vlc\lua'
+    Stop-NeuralTTS
+    if (-not $script:IsSandbox) {
+        try { Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'VLCMusicNeuralTTS' -Force -ErrorAction SilentlyContinue } catch {}
+    }
+    Remove-HostAutoStartAndShortcuts
+
+    $luaRoot = Get-VlcLuaRoot
     $count = 0
     $files = @(
         (Join-Path $luaRoot 'extensions\netease_player.lua'),
@@ -422,16 +519,31 @@ function Invoke-CoreUninstall {
         (Join-Path $luaRoot 'modules\netease_lib.lua'),
         (Join-Path $luaRoot 'modules\netease_api.lua'),
         (Join-Path $luaRoot 'intf\netease_ticker.lua'),
-        (Join-Path $luaRoot 'music_hotkeys.json'),
         (Join-Path $luaRoot 'music_hotkeys_status.json'),
+        (Join-Path $luaRoot 'music_hotkeys_musicscreenrtold.json'),
         (Join-Path $luaRoot 'music_screen_state.txt'),
-        (Join-Path $luaRoot 'music_screen_cmd.txt')
+        (Join-Path $luaRoot 'music_screen_state_musicscreenrtold.txt'),
+        (Join-Path $luaRoot 'music_screen_cmd.txt'),
+        (Join-Path $luaRoot 'music_menu_bar.txt'),
+        (Join-Path $luaRoot 'music_titlebar_cfg.txt'),
+        (Join-Path $luaRoot 'musicagg_boot.log'),
+        (Join-Path $luaRoot 'lua_ext_trace.log'),
+        (Join-Path $luaRoot 'netease_url_meta.json'),
+        (Join-Path $luaRoot 'netease_now_playing.json')
     )
     foreach ($f in $files) {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue; $count++ }
     }
+    foreach ($pat in @('netease_ctx_*.json', 'nm_cover_*.jpg')) {
+        Remove-Item -Path (Join-Path $luaRoot $pat) -Force -ErrorAction SilentlyContinue
+    }
     $musicDir = Join-Path $luaRoot 'http\music'
     if (Test-Path -LiteralPath $musicDir) { Remove-Item -LiteralPath $musicDir -Recurse -Force -ErrorAction SilentlyContinue; $count++ }
+
+    # 还原 custom.lua（去掉我们的 Boot Block，保留用户原有内容）
+    Remove-CustomLuaBoot
+
+    # 根 index.html 若是我们的跳转页则还原
     $httpDir = Join-Path $luaRoot 'http'
     $rootIdx = Join-Path $httpDir 'index.html'
     $vlcDir = Get-VlcInstallDir
@@ -443,27 +555,20 @@ function Invoke-CoreUninstall {
             else { Remove-Item -LiteralPath $rootIdx -Force -ErrorAction SilentlyContinue }
         }
     }
-    foreach ($pat in @('netease_ctx_*.json', 'netease_url_meta.json', 'netease_now_playing.json')) {
-        Remove-Item -Path (Join-Path $luaRoot $pat) -Force -ErrorAction SilentlyContinue
-    }
     Set-VlcrcUninstall
-    foreach ($d in @((Join-Path $luaRoot 'extensions'), (Join-Path $luaRoot 'modules'), (Join-Path $luaRoot 'intf'))) {
-        if ((Test-Path -LiteralPath $d) -and @(Get-ChildItem -LiteralPath $d -Force).Count -eq 0) {
-            Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
-        }
-    }
     Say ""
-    Say ("卸载完成，共清理 " + $count + " 项插件文件与后台驻留项，并已还原 VLC 配置。") 11
-    Say "若在运行中的 VLC 里已加载过扩展菜单，可在「工具 → 插件和扩展」里禁用/移除或重启 VLC 即可彻底消失。" 11
+    Say ("卸载完成：已清理插件主体、内嵌宿主、后台进程与自启守护（共 " + $count + " 组），并还原 VLC 配置。") 11
+    Say "已保留您的收藏 netease_favs.json、自定义音源 netease_sources.json 与自定义快捷键 music_hotkeys.json。" 11
+    Say "若 VLC 当前正在运行，重启一次 VLC 即可让「视图」菜单项与 HTTP 接口彻底恢复。" 11
 }
+
 
 try {
     Say "" 11
     Say "==========================================" 11
-    Say "  VLC 音乐聚合播放器 · 一键卸载" 11
+    Say "  VLC 音乐聚合播放器 v5.0.0 · 一键卸载" 11
     Say "==========================================" 11
     Invoke-CoreUninstall
-    Say "您的收藏夹 netease_favs.json 与自定义来源 netease_sources.json 已为您保留。" 11
     Wait-Enter
     exit 0
 } catch {
@@ -472,4 +577,3 @@ try {
     Wait-Enter
     exit 1
 }
-

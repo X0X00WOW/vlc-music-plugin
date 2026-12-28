@@ -1,0 +1,207 @@
+<?vlc
+if _GET.action == "ext_wake" then
+    local ok1, ret1 = pcall(function()
+        if vlc.object and vlc.object.playlist and vlc.var and vlc.var.trigger_callback then
+            local pl = vlc.object.playlist()
+            if pl then return vlc.var.trigger_callback(pl, "item-change") end
+            return "no_playlist_obj"
+        end
+        return "no_api"
+    end)
+    if ok1 and ret1 ~= "no_playlist_obj" and ret1 ~= "no_api" then
+        print('{"ok":true}')
+    else
+        print('{"ok":false,"detail":"' .. tostring(ret1):gsub('"', '') .. '"}')
+    end
+    return
+end
+if _GET.action == "cover_img" then
+    local fname = tostring(_GET.name or "")
+    if fname:match("^cov_[%d]+_[%d]+%.jpg$") or fname:match("^cov_[%d]+_[%d]+%.png$") then
+        local fp = vlc.config.configdir() .. "/lua/http/music/cover_cache/" .. fname
+        local f = nil
+        if vlc.io and vlc.io.open then local okf, rf = pcall(vlc.io.open, fp, "rb"); if okf then f = rf end end
+        if not f then local okf2, rf2 = pcall(io.open, fp, "rb"); if okf2 then f = rf2 end end
+        if f then
+            local data = f:read(16777216)
+            f:close()
+            if data and #data > 0 then
+                print(data)
+                return
+            end
+        end
+    end
+    print('{"ok":false,"msg":"cover not found"}')
+    return
+end
+if _GET.action == "egg_tts" then
+    local lib_dir = vlc.config.configdir() .. "/lua/modules"
+    package.path = lib_dir .. "/?.lua;" .. package.path
+    local lib = require "netease_lib"
+    local raw_t = tostring(_GET.text or "")
+    if #raw_t > 360 then raw_t = raw_t:sub(1, 360) end
+    if raw_t == "" then
+        print('{"ok":false,"msg":"empty text"}')
+        return
+    end
+    local function uenc(s)
+        return (s:gsub("([^%w%-%_%.%~])", function(c) return string.format("%%%02X", string.byte(c)) end))
+    end
+    local function is_mp3(b)
+        if not b or #b < 1200 then return false end
+        local b1, b2 = string.byte(b, 1, 2)
+        if b:sub(1, 3) == "ID3" then return true end
+        return b1 == 255 and b2 ~= nil and b2 >= 224
+    end
+
+    -- 优先：本机常驻 Microsoft 神经网络音色服务（晓萱御姐 / 云扬口播 / 晓伊萝莉等）
+    local voice = tostring(_GET.voice or "")
+    local rate = tostring(_GET.rate or "-2%")
+    local pitch = tostring(_GET.pitch or "+0Hz")
+    local allowed = {
+        ["zh-CN-XiaoxuanNeural"] = true,
+        ["zh-CN-XiaoxiaoNeural"] = true,
+        ["zh-CN-YunyangNeural"] = true,
+        ["zh-CN-YunxiNeural"] = true,
+        ["zh-CN-XiaoyiNeural"] = true,
+    }
+    if allowed[voice] then
+        if not rate:match("^[%+%-]%d%d?%%$") then rate = "-2%" end
+        if not pitch:match("^[%+%-]%d%d?Hz$") then pitch = "+0Hz" end
+        local nurl = "http://127.0.0.1:18090/tts?voice=" .. uenc(voice)
+            .. "&rate=" .. uenc(rate) .. "&pitch=" .. uenc(pitch)
+            .. "&text=" .. uenc(raw_t)
+        local nb = lib.http_get(nurl, 4194304)
+        if is_mp3(nb) then
+            print(nb)
+            return
+        end
+    end
+
+    -- 兜底：在线通用语音（本机神经服务未运行或网络波动时无缝接管）
+    local lan = (tostring(_GET.lan or "zh") == "en") and "en" or "zh"
+    local u = "https://fanyi.baidu.com/gettts?lan=" .. lan .. "&spd=3&source=web&text=" .. uenc(raw_t)
+    local body = lib.http_get(u, 4194304)
+    if is_mp3(body) then
+        print(body)
+    else
+        print('{"ok":false,"msg":"tts upstream empty or non-audio"}')
+    end
+    return
+end
+if _GET.action == "egg_feed" then
+    local lib_dir = vlc.config.configdir() .. "/lua/modules"
+    package.path = lib_dir .. "/?.lua;" .. package.path
+    local lib = require "netease_lib"
+    local board = tostring(_GET.board or "realtime")
+    local items = {}
+    if board == "iciba" then
+        local dt = tostring(_GET.date or "")
+        if not dt:match("^%d%d%d%d%-%d%d%-%d%d$") then dt = "" end
+        local url = "https://open.iciba.com/dsapi/" .. (dt ~= "" and ("?date=" .. dt) or "")
+        local body = lib.http_get(url, 1048576)
+        local d = body and lib.json_decode(body) or nil
+        if type(d) == "table" and type(d.content) == "string" and d.content ~= "" then
+            items[#items + 1] = {
+                uid = "iciba:" .. tostring(d.sid or d.dateline or dt),
+                kind = "bilingual",
+                text = d.content,
+                sub = tostring(d.note or ""),
+                from = "词霸每日一句 · " .. tostring(d.dateline or dt),
+                tts_mp3 = tostring(d.tts or ""),
+                badge = "🌍 双语励志金句"
+            }
+        end
+    else
+        local allowed = { realtime = true, movie = true, teleplay = true, sports = true, hot = true }
+        if not allowed[board] then board = "realtime" end
+        local tab = (board == "hot") and "realtime" or board
+        local url = "https://top.baidu.com/api/board?platform=pc&tab=" .. tab
+        local body = lib.http_get(url, 4194304)
+        local d = body and lib.json_decode(body) or nil
+        local skip_kw = { "总书记","习近平","主席","国务院","外交部","白宫","国防部","总统","导弹","战争","军事","袭击","侵略","冲突","枪击","爆炸","身亡","坠机","遇难","地震","死亡","军费","制裁","政变","战机","弹药","火箭弹","美军","俄军","以军","乌军","北约","军演","打击","伊朗","以色列","台湾","台独","疆独","藏独","邪教" }
+        local function contains_bad(t)
+            t = tostring(t or "")
+            for _, kw in ipairs(skip_kw) do if t:find(kw, 1, true) then return true end end
+            return false
+        end
+        local seen_word = {}
+        local function walk(x)
+            if type(x) ~= "table" then return end
+            if type(x.word) == "string" and x.word ~= "" and not x.isTop then
+                local w = x.word:gsub("^%s+",""):gsub("%s+$","")
+                local desc = tostring(x.desc or ""):gsub("^%s+",""):gsub("%s+$","")
+                if not seen_word[w] and not contains_bad(w .. " " .. desc) and #w >= 4 then
+                    seen_word[w] = true
+                    local board_label = (tab == "realtime" and "今日热点" or (tab == "movie" and "电影热议" or (tab == "teleplay" and "剧集热议" or "体育热点")))
+                    local idx_str = x.index ~= nil and ("第 " .. tostring(x.index) .. " 名") or "实时上榜"
+                    items[#items + 1] = {
+                        uid = "hot:" .. tab .. ":" .. w,
+                        kind = "hot",
+                        text = w,
+                        sub = desc,
+                        from = "百度" .. board_label .. " · " .. idx_str,
+                        hotScore = tostring(x.hotScore or ""),
+                        badge = "🔥 " .. board_label
+                    }
+                end
+            end
+            for _, v in pairs(x) do
+                if type(v) == "table" then walk(v) end
+            end
+        end
+        if type(d) == "table" and type(d.data) == "table" then
+            walk(d.data.cards)
+        end
+    end
+    print(lib.json_encode({ ok = true, board = board, count = #items, items = items }))
+    return
+end
+local paths = {
+    vlc.config.configdir() .. "/lua/modules/netease_api.lua",
+}
+pcall(function()
+    for _, d in ipairs(vlc.config.datadir_list("modules") or {}) do
+        paths[#paths + 1] = d .. "/netease_api.lua"
+    end
+end)
+local found = nil
+for _, p in ipairs(paths) do
+    local f = io.open(p, "rb")
+    if f then f:close(); found = p; break end
+end
+if not found then
+    print('{"ok":false,"msg":"netease_api.lua not found"}')
+else
+    if _GET.reload == "1" or not _G.__netease_api_mod then
+        if _GET.reload == "1" then
+            package.loaded["netease_lib"] = nil
+            package.loaded["netease_api"] = nil
+        end
+        local chunk, err = loadfile(found)
+        if not chunk then
+            print('{"ok":false,"msg":"loadfile error"}')
+        else
+            local ok_m, m = pcall(chunk)
+            if not ok_m then
+                print('{"ok":false,"msg":"module init error"}')
+            else
+                _G.__netease_api_mod = m
+            end
+        end
+    end
+    local mod = _G.__netease_api_mod
+    if mod then
+        local lib_dir = found:match("^(.*)[/\\][^/\\]+$")
+        if not package.path:find(lib_dir, 1, true) then
+            package.path = lib_dir .. "/?.lua;" .. package.path
+        end
+        local lib = require "netease_lib"
+        local ok, res = pcall(mod.handle, _GET)
+        if not ok then res = { ok = false, msg = "handler error: " .. tostring(res) } end
+        local ok_e, enc = pcall(lib.json_encode, res)
+        if ok_e and type(enc) == "string" then print(enc)
+        else print('{"ok":false,"msg":"json encode failed"}') end
+    end
+end
+?>
