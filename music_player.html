@@ -1736,7 +1736,7 @@ function openNowFull(tab) {
   setNfTab(tab || App.nfTab);
   setLeftView(App.leftView);
 }
-function closeNowFull() { if (location.search.indexOf("desktop=1") >= 0 && window.chrome && window.chrome.webview) { window.chrome.webview.postMessage("close_embed"); return; } App.nfOpen = false; $("now-full").classList.remove("open"); }
+function closeNowFull() { App.nfOpen = false; $("now-full").classList.remove("open"); }
 function setNfTab(tab) {
   App.nfTab = tab;
   $("nfs-btn-play").classList.toggle("active", tab === "play");
